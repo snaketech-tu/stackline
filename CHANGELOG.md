@@ -3,6 +3,19 @@
 Release notes for each version. The section of a version becomes the text of
 its GitHub release, and Stackline shows it in the update dialog.
 
+## Unreleased
+
+### Security
+- **SSH connections on Windows no longer open a port.** Each request to the server's Docker runs `docker system dial-stdio` over your `ssh` and talks to it through ssh's input and output, so no other program on the computer can reach the server's Docker. A server without the Docker CLI still gets a local port, and the connection says so
+- **ssh ends with Stackline.** On Windows every `ssh` Stackline starts belongs to a job that the system ends with Stackline, also after a crash or a kill from the Task Manager
+- **Other pages cannot use your session.** Requests that change something must come from Stackline's own page. Before, a page served from another port of your computer could clear the stored logs. Saving a log export is now a request that only the page can send
+- Every page and API answer carries a Content-Security-Policy and may not be shown in a frame
+- Updates signed before the running version was built are refused, so an older release cannot be offered as an update
+
+### Fixed
+- Error hints such as "Is Docker running?" now also appear when Windows describes the error in another language
+- Settings refuse a log store larger than 1 TB
+- A development build on Windows is recognised as one and does not offer to update itself
 ## 0.8.0
 
 A calmer interface: the same pages and the same colors, with less decoration in the way of your logs.

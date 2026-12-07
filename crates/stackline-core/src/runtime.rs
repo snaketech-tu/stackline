@@ -34,6 +34,8 @@ pub struct ConnState {
     pub error: Option<String>,
     pub latency_ms: Option<u64>,
     pub endpoint: Option<String>,
+    /// Why the way Docker is reached is less safe than it should be.
+    pub warning: Option<String>,
     pub updated_at: Option<i64>,
     pub logs_synced_at: Option<i64>,
     pub log_errors: Vec<String>,
@@ -66,6 +68,7 @@ impl Runtime {
                 error: None,
                 latency_ms: None,
                 endpoint: None,
+                warning: None,
                 updated_at: None,
                 logs_synced_at: None,
                 log_errors: vec![],
@@ -182,7 +185,11 @@ impl Runtime {
         }
         *guard = None;
         let (client, tunnel) = open(&self.cfg).await?;
-        self.state.write().unwrap().endpoint = Some(describe(&self.cfg, client.endpoint()));
+        {
+            let mut st = self.state.write().unwrap();
+            st.endpoint = Some(describe(&self.cfg, client.endpoint()));
+            st.warning = tunnel.as_ref().and_then(|t| t.warning()).map(str::to_string);
+        }
         *guard = Some((client.clone(), tunnel));
         Ok(client)
     }
@@ -254,30 +261,61 @@ fn describe(cfg: &ConnectionConfig, ep: &Endpoint) -> String {
     }
 }
 
+/// A plain-language fix for errors that match.
+struct Hint {
+    matches: fn(&str) -> bool,
+    text: &'static str,
+}
+
+/// OS errors are matched by their number, because the text around it is in
+/// the system's language (`Das System kann die angegebene Datei nicht finden. (os error 2)`).
+fn os_error(msg: &str) -> Option<i32> {
+    let (_, rest) = msg.rsplit_once("(os error ")?;
+    rest.split(')').next()?.parse().ok()
+}
+
+const HINTS: &[Hint] = &[
+    Hint {
+        matches: |m| m.contains("permission denied") && m.contains("sock"),
+        text: "The user cannot read the Docker socket. Add it to the `docker` group on the host (sudo usermod -aG docker <user>), then reconnect.",
+    },
+    Hint {
+        matches: |m| m.contains("permission denied (publickey"),
+        text: "SSH rejected the key. Check that `ssh <target>` works in a terminal without a password prompt.",
+    },
+    Hint {
+        matches: |m| m.contains("could not resolve hostname"),
+        text: "The host name could not be resolved. Check the address or your ~/.ssh/config alias.",
+    },
+    Hint {
+        matches: |m| m.contains("host key verification failed"),
+        text: "The server's host key is not trusted yet. Connect once with `ssh <target>` in a terminal to accept it.",
+    },
+    Hint {
+        // Not found (2) on every platform, or "no such file" from a remote shell.
+        matches: |m| m.contains("docker") && (os_error(m) == Some(2) || m.contains("no such file or directory")),
+        text: "No Docker socket was found. Is Docker running?",
+    },
+    Hint {
+        // Connection refused: 111 on Linux, 61 on macOS, 10061 on Windows.
+        matches: |m| m.contains("docker") && matches!(os_error(m), Some(111 | 61 | 10061)),
+        text: "Nothing answers at the Docker address. Is Docker running, and is the address right?",
+    },
+    Hint {
+        // Access denied: 13 on Unix, 5 on Windows (e.g. the Docker Desktop pipe of another user).
+        matches: |m| m.contains("docker") && matches!(os_error(m), Some(13 | 5)),
+        text: "This user may not open the Docker socket. On Windows, start Docker Desktop as this user; elsewhere add the user to the `docker` group.",
+    },
+];
+
 /// Adds a plain-language fix to common errors.
 fn explain(msg: &str) -> String {
     let lower = msg.to_lowercase();
-    let hint = if lower.contains("permission denied") && lower.contains("sock") {
-        Some(
-            "The user cannot read the Docker socket. Add it to the `docker` group on the host (sudo usermod -aG docker <user>), then reconnect.",
-        )
-    } else if lower.contains("permission denied (publickey") {
-        Some("SSH rejected the key. Check that `ssh <target>` works in a terminal without a password prompt.")
-    } else if lower.contains("could not resolve hostname") {
-        Some("The host name could not be resolved. Check the address or your ~/.ssh/config alias.")
-    } else if lower.contains("host key verification failed") {
-        Some("The server's host key is not trusted yet. Connect once with `ssh <target>` in a terminal to accept it.")
-    } else if lower.contains("no such file or directory") && lower.contains("docker") {
-        Some("No Docker socket was found. Is Docker running?")
-    } else {
-        None
-    };
-    match hint {
-        Some(h) => format!("{msg}\n{h}"),
+    match HINTS.iter().find(|h| (h.matches)(&lower)) {
+        Some(h) => format!("{msg}\n{}", h.text),
         None => msg.to_string(),
     }
 }
-
 /// Whether changes are allowed on a connection.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -624,13 +662,14 @@ pub async fn test_connection(cfg: &ConnectionConfig) -> Vec<TestStep> {
     let mut steps = Vec::new();
     let t = Instant::now();
     let label = match &cfg.kind {
-        ConnectionKind::Ssh(s) => format!("SSH to {} and forward {}", s.target, s.socket),
+        ConnectionKind::Ssh(s) => format!("SSH to {} and reach {}", s.target, s.socket),
         ConnectionKind::Local { .. } => "Open the local Docker socket".to_string(),
     };
     let opened = open(cfg).await;
     let (client, tunnel) = match opened {
         Ok(v) => {
-            steps.push(TestStep { label, ok: true, detail: None, ms: t.elapsed().as_millis() as u64 });
+            let detail = v.1.as_ref().and_then(|t| t.warning()).map(str::to_string);
+            steps.push(TestStep { label, ok: true, detail, ms: t.elapsed().as_millis() as u64 });
             v
         }
         Err(e) => {
@@ -691,6 +730,21 @@ pub async fn test_connection(cfg: &ConnectionConfig) -> Vec<TestStep> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_get_a_fix_in_any_system_language() {
+        let german = "could not reach Docker at npipe:////./pipe/dockerDesktopLinuxEngine: Das System kann die angegebene Datei nicht finden. (os error 2)";
+        assert!(explain(german).ends_with("Is Docker running?"), "{}", explain(german));
+        let refused = "could not reach Docker at tcp://127.0.0.1:2375: Es konnte keine Verbindung hergestellt werden (os error 10061)";
+        assert!(explain(refused).contains("Nothing answers"), "{}", explain(refused));
+        let denied = "could not reach Docker at unix:///var/run/docker.sock: Permission denied (os error 13)";
+        assert!(explain(denied).contains("docker` group"), "{}", explain(denied));
+        assert!(explain("ssh: deploy@host: Permission denied (publickey).").contains("SSH rejected the key"));
+        // Unrelated errors stay as they are.
+        assert_eq!(explain("Docker returned 500 for /info: boom"), "Docker returned 500 for /info: boom");
+        assert_eq!(os_error("x (os error 2) y"), Some(2));
+        assert_eq!(os_error("no number here"), None);
+    }
 
     #[tokio::test]
     async fn every_saved_connection_collects_from_the_start_unless_switched_off() {

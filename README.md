@@ -269,10 +269,13 @@ access to you:
 - **SSH connections stay private.** Stackline reaches a server's Docker
   socket through your own `ssh`. On macOS and Linux the tunnel ends in a
   socket file in a folder only your user can open, which is removed when
-  Stackline stops. On Windows it still ends in a port on `127.0.0.1` that
-  other programs on the computer could use, so do not run Stackline on a
-  Windows machine you share with people you do not trust. Your private keys
-  are never read or copied.
+  Stackline stops. On Windows, whose ssh cannot do that, each request runs
+  `docker system dial-stdio` on the server and talks to it over ssh's own
+  input and output, so nothing listens on your computer. Only a server
+  without the Docker CLI is reached through a port on `127.0.0.1`, and
+  Stackline warns about it on that connection. Every `ssh` ends with
+  Stackline, also when it crashes or is killed. Your private keys are never
+  read or copied.
 - **Only your browser tab can use it.** The standalone server listens on
   `127.0.0.1`. Every API call needs the random sign-in token from the link it
   prints; the link stores it in a cookie that only Stackline's own pages send
