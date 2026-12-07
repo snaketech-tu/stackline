@@ -2,7 +2,8 @@
   import { untrack } from 'svelte'
   // The time range of the Logs page: one-click presets, a menu to type or pick
   // any range, and steps to the range before or after.
-  import { app, PRESETS, type Preset } from '../lib/state.svelte'
+  import { app } from '../lib/state.svelte'
+  import { PRESETS, type Preset } from '../lib/logs.svelte'
   import { fieldValue, parsePoint, parseRange, rangeInput, presetText, rangeText, type Range } from '../lib/timeframe'
   import Icon from './Icon.svelte'
   import Popover from './Popover.svelte'

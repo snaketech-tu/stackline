@@ -2,7 +2,8 @@
   // One tab of the log workspace: the newest lines of its source, followed
   // live, with levels and a search of its own. Older lines load on scroll.
   import { untrack } from 'svelte'
-  import { app, LEVELS, LogFilters } from '../lib/state.svelte'
+  import { app } from '../lib/state.svelte'
+  import { LEVELS, LogFilters } from '../lib/logs.svelte'
   import { fetchLogs, type LogParams } from '../lib/api'
   import { LINES, LogPages, nearEnd } from '../lib/pages.svelte'
   import { searchTerms } from '../lib/format'

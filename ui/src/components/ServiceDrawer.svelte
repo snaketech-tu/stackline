@@ -1,7 +1,8 @@
 <script lang="ts">
   // A service with its logs and errors in tabs, so you can see why it fails without leaving the page.
   import { untrack } from 'svelte'
-  import { app, LEVELS, LogFilters, type ServiceTab } from '../lib/state.svelte'
+  import { app, type ServiceTab } from '../lib/state.svelte'
+  import { LEVELS, LogFilters } from '../lib/logs.svelte'
   import { api, apiFetch, fetchEvents, fetchLogs, query, type LogParams } from '../lib/api'
   import { LINES, LogPages, nearEnd } from '../lib/pages.svelte'
   import { eventColor, eventLabel, isCrash, isServiceWide } from '../lib/events'

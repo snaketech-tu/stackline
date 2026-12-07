@@ -2,16 +2,16 @@
 // pins, update status and the current view. Components read it directly.
 
 import { untrack } from 'svelte'
-import { SvelteSet } from 'svelte/reactivity'
-import { ApiError, api, fetchDeploys, post, put, type LogParams } from './api'
+import { ApiError, api, fetchDeploys, post, put } from './api'
+import { Alerts } from './alerts.svelte'
 import { beforeEvent } from './events'
-import { parseRange, presetFor, presetMs, presetText, rangeText, type Preset, type Range } from './timeframe'
 import { load, save } from './storage'
 import { DockState } from './dock.svelte'
 import { newLists, type ListView } from './lists.svelte'
+import { LogsState } from './logs.svelte'
+import { Updates } from './updates.svelte'
 import type {
-  Access, ActionRequest, Alert, AlertsResponse, Collect, ConnState, Connection, Deploy, DockerEvent, ErrorSummary, Level, Meta, ServiceRef, Settings, Snapshot, SnapshotResponse,
-  UpdateState,
+  Access, ActionRequest, Alert, Collect, ConnState, Connection, Deploy, DockerEvent, ErrorSummary, Level, Meta, ServiceRef, Settings, Snapshot, SnapshotResponse,
 } from './types'
 
 export type View = 'overview' | 'stacks' | 'services' | 'tasks' | 'nodes' | 'logs' | 'connections' | 'prefs'
@@ -38,278 +38,11 @@ export type Drawer =
   | null
 
 export type Theme = 'system' | 'light' | 'dark'
-export type { Preset }
-/** The ranges with a button of their own. `auto` starts at the oldest stored line. */
-export const PRESETS: Preset[] = ['15m', '1h', '3h', '24h', '7d']
-export const LEVELS: Level[] = ['ERROR', 'WARN', 'INFO', 'DEBUG']
 
 export { load, save }
 
 /** The pin key of a service: `stack/service`. */
 export const pinKey = (s: { stack: string; name: string }) => `${s.stack}/${s.name}`
-
-/** What every log stream has: the levels shown and the open entries. */
-export class LogFilters {
-  levels = new SvelteSet<Level>(LEVELS)
-  openRows = new SvelteSet<number>()
-
-  /** Click shows only that level; with `add` (Shift-click) it is switched on or off. */
-  pickLevel(l: Level, add: boolean) {
-    if (add) {
-      if (this.levels.has(l)) this.levels.delete(l)
-      else this.levels.add(l)
-      if (!this.levels.size) this.allLevels()
-      return
-    }
-    const solo = this.levels.size === 1 && this.levels.has(l)
-    this.levels.clear()
-    for (const x of solo ? LEVELS : [l]) this.levels.add(x)
-  }
-
-  allLevels() {
-    LEVELS.forEach((l) => this.levels.add(l))
-  }
-
-  /** Fewer than all levels are shown. */
-  get soloLevels(): boolean {
-    return this.levels.size < LEVELS.length
-  }
-
-  toggleRow(id: number) {
-    if (this.openRows.has(id)) this.openRows.delete(id)
-    else this.openRows.add(id)
-  }
-
-  /** Back to every level, nothing open. */
-  resetFilters() {
-    this.levels.clear()
-    this.allLevels()
-    this.openRows.clear()
-  }
-}
-
-function loadRecent(): string[] {
-  try {
-    const v = JSON.parse(load('stackline-recent-ranges') ?? '[]')
-    return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string').slice(0, 6) : []
-  } catch {
-    return []
-  }
-}
-
-/** Filters of the logs view. Kept here so they survive switching views. */
-class LogsState extends LogFilters {
-  /** Picked sources: full service names, or `stack:<name>` for a whole stack. Any of them matches. */
-  sources = new SvelteSet<string>()
-  q = $state('')
-  /** The error group (fingerprint) the stream is narrowed to. */
-  group = $state<string | null>(null)
-  /** A range that ends now and moves with it; null for a fixed one (`from`, `to`). */
-  preset = $state<Preset | null>('auto')
-  from = $state(Date.now() - 3 * 3600e3)
-  to = $state(Date.now())
-  /** A fixed start that runs until now (`today`, `since 14:00`): `to` follows the clock. */
-  openEnd = $state(false)
-  /** Ranges picked in the range menu, newest first, as typed text. */
-  recent = $state<string[]>(loadRecent())
-  live = $state(false)
-  collapse = $state(true)
-  /** Error groups above the stream (it gets the full width) or beside it. */
-  groupsAt = $state<'top' | 'side'>(load('stackline-groups-at') === 'side' ? 'side' : 'top')
-  groupsOpen = $state(load('stackline-groups-open') !== '0')
-  /** The stream fills the window. */
-  maxi = $state(false)
-
-  /** Where `auto` starts: the oldest stored line, within the retention, at least 15 minutes back. */
-  autoFrom: () => number
-  constructor(autoFrom: () => number) {
-    super()
-    this.autoFrom = autoFrom
-  }
-
-  /** The time range to query: a preset or an open end ends now, a zoom is fixed. */
-  window(): [number, number] {
-    const now = Date.now()
-    if (this.preset) return [this.preset === 'auto' ? Math.min(this.autoFrom(), now - 15 * 60e3) : now - (presetMs(this.preset) ?? 3600e3), now]
-    if (this.openEnd) return [this.from, Math.max(now, this.from + 1000)]
-    return [this.from, this.to]
-  }
-
-  /** The range follows the clock, so it is reloaded now and then and can be followed live. */
-  get moving(): boolean {
-    return !!this.preset || this.openEnd
-  }
-
-  /** The range as words: `last 3 hours`, `since 14:00`, `yesterday 22:00 – 02:00`. */
-  rangeLabel(now = Date.now()): string {
-    if (this.preset === 'auto') return 'all stored lines'
-    if (this.preset) return presetText(this.preset)
-    return rangeText(this.from, this.openEnd ? null : this.to, now)
-  }
-
-  /** Query parameters for the current filters. */
-  params(): LogParams {
-    const [from, to] = this.window()
-    const p: LogParams = { from: Math.floor(from), to: Math.ceil(to), levels: [...this.levels].join(',') }
-    if (this.moving) p.open = true
-    const q = [this.q.trim(), this.group ? `fp:${this.group}` : ''].filter(Boolean).join(' ')
-    if (q) p.q = q
-    const stacks = [...this.sources].filter((s) => s.startsWith('stack:')).map((s) => s.slice(6))
-    const services = [...this.sources].filter((s) => !s.startsWith('stack:'))
-    if (stacks.length) p.stack = stacks.join(',')
-    if (services.length) p.service = services.join(',')
-    return p
-  }
-
-  setGroupsAt(v: 'top' | 'side') {
-    this.groupsAt = v
-    save('stackline-groups-at', v)
-  }
-
-  toggleGroups() {
-    this.groupsOpen = !this.groupsOpen
-    save('stackline-groups-open', this.groupsOpen ? '1' : '0')
-  }
-
-  setPreset(p: Preset) {
-    this.preset = p
-    this.openEnd = false
-    ;[this.from, this.to] = this.window()
-  }
-
-  zoom(from: number, to: number) {
-    this.preset = null
-    this.openEnd = false
-    this.live = false
-    this.from = from
-    this.to = to
-  }
-
-  /** From a fixed time until now, following the clock. Live stays as it was. */
-  since(from: number) {
-    this.preset = null
-    this.openEnd = true
-    this.from = from
-    this.to = Date.now()
-  }
-
-  setRange(r: Range) {
-    if ('preset' in r) this.setPreset(r.preset)
-    else if (r.to === null) this.since(r.from)
-    else this.zoom(r.from, r.to)
-  }
-
-  /**
-   * Reads a typed range (see `parseRange`) and shows it. Kept among the
-   * recent ranges when `remember` is set. False when it means nothing.
-   */
-  applyText(text: string, remember = true): boolean {
-    const r = parseRange(text)
-    if (!r) return false
-    this.setRange(r)
-    if (remember) this.remember(text.trim())
-    return true
-  }
-
-  remember(text: string) {
-    this.recent = [text, ...this.recent.filter((t) => t.toLowerCase() !== text.toLowerCase())].slice(0, 6)
-    save('stackline-recent-ranges', JSON.stringify(this.recent))
-  }
-
-  /**
-   * Moves the range by its own length: earlier (-1) or later (1). A range
-   * that would reach past now ends now and follows the clock again.
-   */
-  step(dir: -1 | 1) {
-    const [a, z] = this.window()
-    const len = z - a
-    const now = Date.now()
-    if (dir > 0 && this.moving) return
-    if (dir > 0 && z + len >= now - 1000) {
-      this.setPreset(presetFor(len))
-      return
-    }
-    this.zoom(a + dir * len, z + dir * len)
-  }
-
-  /** Twice as long around the same middle, never past now. */
-  zoomOut() {
-    const [a, z] = this.window()
-    const len = z - a
-    const now = Date.now()
-    if (this.moving) {
-      if (this.preset !== 'auto') this.setPreset(presetFor(2 * len))
-      return
-    }
-    const to = Math.min(now, z + len / 2)
-    const from = to - 2 * len
-    if (to >= now - 1000) this.setPreset(presetFor(2 * len))
-    else this.zoom(from, to)
-  }
-
-  /**
-   * The filters as the part of a link after `#`: `logs?c=…&t=1h&s=…`. With
-   * `fixed`, a preset becomes the range it covers now, so the link shows the
-   * same lines when it is opened later.
-   */
-  link(conn: string, fixed = false): string {
-    const p = new URLSearchParams({ c: conn })
-    if (!this.moving || fixed) {
-      const [from, to] = this.window()
-      p.set('t', `${Math.floor(from)}-${Math.ceil(to)}`)
-    } else if (this.openEnd) p.set('t', `${Math.floor(this.from)}-now`)
-    else if (this.preset !== 'auto') p.set('t', this.preset!)
-    if (this.sources.size) p.set('s', [...this.sources].join(','))
-    if (this.soloLevels) p.set('l', [...this.levels].join(','))
-    if (this.q.trim()) p.set('q', this.q.trim())
-    if (this.group) p.set('g', this.group)
-    return 'logs?' + p.toString()
-  }
-
-  /** Shows what a link made by `link` describes. Values it does not know are left out. */
-  applyLink(p: URLSearchParams) {
-    this.reset()
-    const t = p.get('t') ?? ''
-    const range = /^(\d+)-(\d+|now)$/.exec(t)
-    if (range && range[2] === 'now') this.since(+range[1])
-    else if (range && +range[1] < +range[2]) this.zoom(+range[1], +range[2])
-    else if (presetMs(t)) this.setPreset(t)
-    this.sources.clear()
-    for (const src of (p.get('s') ?? '').split(',')) if (src) this.sources.add(src)
-    const levels = (p.get('l') ?? '').split(',').filter((l): l is Level => (LEVELS as string[]).includes(l))
-    if (levels.length) {
-      this.levels.clear()
-      levels.forEach((l) => this.levels.add(l))
-    }
-    this.q = p.get('q') ?? ''
-    this.group = p.get('g') || null
-  }
-
-  /** Puts back the sources last picked on a connection. */
-  restoreSources(conn: string) {
-    this.sources.clear()
-    try {
-      for (const k of JSON.parse(load(`stackline-sources-${conn}`) ?? '[]')) if (typeof k === 'string') this.sources.add(k)
-    } catch {
-      // A damaged entry means no picked sources.
-    }
-  }
-
-  toggleSource(key: string) {
-    if (this.sources.has(key)) this.sources.delete(key)
-    else this.sources.add(key)
-  }
-
-  /** Back to the default filters. The picked sources stay: they are the services someone follows. */
-  reset() {
-    this.resetFilters()
-    this.q = ''
-    this.group = null
-    this.live = false
-    this.maxi = false
-    this.setPreset('auto')
-  }
-}
 
 /** A change waiting for a yes. `run` gets the number typed when the dialog asks for replicas. */
 export interface Ask {
@@ -346,7 +79,11 @@ class AppState {
   /** Error groups that first showed up after a deploy, by fingerprint. */
   newSinceDeploy = $derived(new Map(this.deploys.flatMap((d) => d.newErrors.map((g) => [g.fp, d] as const))))
   settings = $state<Settings | null>(null)
-  update = $state<UpdateState | null>(null)
+  updates = new Updates({
+    version: () => this.meta?.version,
+    checks: () => !!this.settings?.checkUpdates,
+    notify: (text, kind) => this.notify(text, kind),
+  })
   view = $state<View>('overview')
   /** What the address says after the page name: `services?stack=shop` narrows the services to one stack. */
   params = $state.raw(new URLSearchParams())
@@ -368,8 +105,7 @@ class AppState {
   /** Set when the API cannot be used at all (server gone, signed out). */
   fatal = $state<string | null>(null)
   now = $state(Date.now())
-  /** The update banner was dismissed for this version. */
-  dismissed = $state(load('stackline-update-dismissed') ?? '')
+
   logs = new LogsState(() => {
     const now = Date.now()
     const keep = now - (this.settings?.retentionDays ?? 2) * 86400e3
@@ -378,12 +114,14 @@ class AppState {
   })
 
   /** Error-rate alerts of every opened connection. */
-  alerts = $state<Alert[]>([])
-  /** The desktop app shows alerts as native notifications; a browser tab shows them itself. */
-  alertsNative = $state(false)
+  alerts = new Alerts({
+    desktop: () => !!this.meta?.desktop,
+    notify: (text, kind) => this.notify(text, kind),
+    open: (a) => this.openAlert(a),
+  })
 
   active = $derived(this.connections.find((c) => c.id === this.activeId))
-  activeAlert = $derived(this.alerts.find((a) => a.conn === this.activeId && a.active))
+  activeAlert = $derived(this.alerts.activeOn(this.activeId))
 
   services: ServiceRef[] = $derived(
     (this.snap?.stacks ?? []).flatMap((st) => st.services.map((s) => ({ ...s, kind: st.kind, key: pinKey(s) }))),
@@ -391,10 +129,6 @@ class AppState {
 
   pinnedServices: ServiceRef[] = $derived(
     this.pins.map((k) => this.services.find((s) => s.key === k)).filter((s): s is ServiceRef => !!s),
-  )
-
-  updateAvailable = $derived(
-    !!this.update && this.update.releases.length > 0 && !['upToDate', 'idle', 'checking'].includes(this.update.phase),
   )
 
   constructor() {
@@ -462,53 +196,11 @@ class AppState {
       this.fatal = this.describe(e)
       return
     }
-    this.loadUpdate()
+    this.updates.load()
     this.poll()
-    this.loadAlerts()
+    this.alerts.load()
     // Only while alerts are on: the server has nothing to say otherwise.
-    setInterval(() => (this.settings?.alertEnabled ? this.loadAlerts() : (this.alerts = [])), 15000)
-  }
-
-  // ---- error-rate alerts ----
-
-  /** The newest notification seen per connection; undefined until the first load. */
-  #seen: Map<string, number> | undefined
-
-  async loadAlerts() {
-    let r: AlertsResponse
-    try {
-      r = await api<AlertsResponse>('/alerts')
-    } catch {
-      return
-    }
-    this.alerts = r.alerts
-    this.alertsNative = r.native
-    const first = !this.#seen
-    const seen = (this.#seen ??= new Map())
-    for (const a of r.alerts) {
-      const was = seen.get(a.conn) ?? 0
-      seen.set(a.conn, a.seq)
-      // On the first load only alerts from the last minute are news.
-      if (a.seq <= was || (first && (!a.notifiedAt || Date.now() - a.notifiedAt > 60e3))) continue
-      this.announce(a)
-    }
-  }
-
-  announce(a: Alert) {
-    const text = `${a.count} ${a.count === 1 ? 'error' : 'errors'} in the last ${a.windowMins} minutes on ${a.name}.`
-    this.notify(text, 'err')
-    if (this.alertsNative || this.meta?.desktop || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-    try {
-      const body = `${text}${a.top ? `\nMost frequent: ${a.top}${a.topService ? ` (${a.topService})` : ''}` : ''}`
-      const n = new Notification(`Errors on ${a.name}`, { body, tag: `stackline-${a.conn}` })
-      n.onclick = () => {
-        window.focus()
-        this.openAlert(a)
-        n.close()
-      }
-    } catch {
-      // Some browsers only allow notifications from a service worker; the toast is shown anyway.
-    }
+    setInterval(() => (this.settings?.alertEnabled ? this.alerts.load() : this.alerts.clear()), 15000)
   }
 
   /**
@@ -547,7 +239,6 @@ class AppState {
     const oldest = this.errors?.oldest ? this.errors.oldest / 1000 : 0
     return { from: Math.floor(Math.max(to - max, Math.min(oldest, to - 15 * 60e3))), to }
   }
-
 
   describe(e: unknown): string {
     if (e instanceof ApiError && e.status === 401)
@@ -902,70 +593,6 @@ class AppState {
     this.toast = { text, kind }
     if (this.#toastTimer) clearTimeout(this.#toastTimer)
     this.#toastTimer = setTimeout(() => (this.toast = null), kind === 'err' ? 6000 : 3500)
-  }
-
-  // ---- updates ----
-
-  #updateTimer: ReturnType<typeof setTimeout> | null = null
-
-  async loadUpdate(tries = 0) {
-    if (this.#updateTimer) clearTimeout(this.#updateTimer)
-    const installing = !!this.update && ['downloading', 'installing', 'restarting'].includes(this.update.phase)
-    try {
-      this.update = await api<UpdateState>('/update')
-    } catch {
-      // The server going away mid-install means it is restarting into the new version.
-      if (installing) {
-        this.update = { ...this.update!, phase: 'restarting' }
-        this.waitForRestart()
-      }
-      return
-    }
-    const p = this.update.phase
-    if (p === 'restarting') {
-      this.waitForRestart()
-      return
-    }
-    // The server checks a moment after it starts; pick the result up when it lands.
-    const startup = p === 'idle' && !!this.settings?.checkUpdates && tries < 30
-    const pending = p === 'checking' || p === 'downloading' || p === 'installing' || startup
-    this.#updateTimer = setTimeout(() => this.loadUpdate(pending ? tries + 1 : 0), pending ? 700 : 30 * 60e3)
-  }
-
-  async checkUpdate() {
-    this.update = await post<UpdateState>('/update/check', {})
-  }
-
-  async installUpdate() {
-    this.update = await post<UpdateState>('/update/install', {})
-    this.loadUpdate()
-  }
-
-  dismissUpdate() {
-    const v = this.update?.releases[0]?.version ?? ''
-    this.dismissed = v
-    save('stackline-update-dismissed', v)
-  }
-
-  /** After an update the server restarts. Reload once the new version answers. */
-  #waiting = false
-  async waitForRestart() {
-    if (this.#waiting) return
-    this.#waiting = true
-    const before = this.meta?.version
-    for (let i = 0; i < 240; i++) {
-      await new Promise((r) => setTimeout(r, 500))
-      try {
-        const m = await api<Meta>('/meta')
-        if (m.version !== before) {
-          location.reload()
-          return
-        }
-      } catch {
-        // Still restarting.
-      }
-    }
-    this.notify('Stackline did not come back after the update. Start it again by hand.', 'err')
   }
 
   /** Opens a link in the system browser. The desktop window cannot open new tabs itself. */

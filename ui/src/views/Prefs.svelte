@@ -79,9 +79,9 @@
 
   async function check() {
     try {
-      await app.checkUpdate()
-      if (app.update?.releases.length) app.drawer = { kind: 'update' }
-      else if (app.update?.phase === 'upToDate') app.notify(`Stackline ${app.update.current} is the newest version.`)
+      await app.updates.check()
+      if (app.updates.state?.releases.length) app.drawer = { kind: 'update' }
+      else if (app.updates.state?.phase === 'upToDate') app.notify(`Stackline ${app.updates.state.current} is the newest version.`)
     } catch (e) {
       app.notify(app.describe(e), 'err')
     }
@@ -89,7 +89,7 @@
 
   // Alerts: the desktop app shows native notifications; in a browser the page asks for permission.
   // The desktop app shows system notifications; known from the start, unlike the alert list.
-  let native = $derived(!!app.meta?.desktop || app.alertsNative)
+  let native = $derived(!!app.meta?.desktop || app.alerts.native)
   let permission = $state(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
   async function askPermission() {
     if (typeof Notification === 'undefined' || native) return
@@ -120,7 +120,7 @@
   const THEMES: [Theme, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]
   const opts = (list: number[], current: number) => (list.includes(current) ? list : [...list, current].sort((a, b) => a - b))
   let s = $derived(app.settings)
-  let u = $derived(app.update)
+  let u = $derived(app.updates.state)
 </script>
 
 {#if s}
@@ -162,7 +162,7 @@
         <span class="l">Test</span>
         <span class="c"><button class="btn" onclick={testAlert}><Icon name="bell" size={14} />Send a test notification</button></span>
         <span class="d">
-          {#each app.alerts as a (a.conn)}
+          {#each app.alerts.list as a (a.conn)}
             <span style="display:block">{a.name}: {a.count} {a.count === 1 ? 'error' : 'errors'} in the last {a.windowMins} minutes{#if a.active}{' · '}<b style="color:var(--err)">over the threshold</b>{/if}</span>
           {:else}
             No connection checked yet.

@@ -5,7 +5,7 @@
   import Drawer from './Drawer.svelte'
   import Icon from './Icon.svelte'
 
-  let u = $derived(app.update)
+  let u = $derived(app.updates.state)
   let latest = $derived(u?.releases[0])
   let busy = $derived(!!u && ['downloading', 'installing', 'restarting'].includes(u.phase))
   let starting = $state(false)
@@ -14,7 +14,7 @@
   async function install() {
     starting = true
     try {
-      await app.installUpdate()
+      await app.updates.install()
     } catch (e) {
       app.notify(app.describe(e), 'err')
     } finally {
@@ -24,14 +24,14 @@
 
   async function check() {
     try {
-      await app.checkUpdate()
+      await app.updates.check()
     } catch (e) {
       app.notify(app.describe(e), 'err')
     }
   }
 
   function later() {
-    app.dismissUpdate()
+    app.updates.dismiss()
     app.drawer = null
   }
 

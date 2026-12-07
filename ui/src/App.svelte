@@ -30,8 +30,8 @@
   })
 
   let title = $derived(VIEWS.find(([v]) => v === app.view)?.[1] ?? '')
-  let latest = $derived(app.update?.releases[0])
-  let showUpdate = $derived(app.updateAvailable && !!latest && (app.dismissed !== latest.version || app.update?.phase !== 'available'))
+  let latest = $derived(app.updates.state?.releases[0])
+  let showUpdate = $derived(app.updates.available && !!latest && (app.updates.dismissed !== latest.version || app.updates.state?.phase !== 'available'))
   let isList = $derived(LIST_VIEWS.includes(app.view))
   let needsConn = $derived(app.view !== 'connections' && app.view !== 'prefs')
   let docked = $derived(needsConn && !!app.snap && (app.drawer?.kind === 'service' || app.drawer?.kind === 'node'))
@@ -134,7 +134,7 @@
       {#if showUpdate && latest}
         <button class="ctl update-pill" onclick={() => (app.drawer = { kind: 'update' })}>
           <Icon name="sparkle" size={14} />
-          {#if app.update?.phase === 'downloading' || app.update?.phase === 'installing'}Updating…{:else if app.update?.phase === 'restarting'}Restarting…{:else}Update to {latest.version}{/if}
+          {#if app.updates.state?.phase === 'downloading' || app.updates.state?.phase === 'installing'}Updating…{:else if app.updates.state?.phase === 'restarting'}Restarting…{:else}Update to {latest.version}{/if}
         </button>
       {/if}
       <button class="ctl cmdk" onclick={() => app.openPalette()} aria-label="Search or run a command">

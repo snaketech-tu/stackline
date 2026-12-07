@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
-  import { app, LEVELS } from '../lib/state.svelte'
+  import { app } from '../lib/state.svelte'
+  import { LEVELS } from '../lib/logs.svelte'
   import { api, fetchEvents, fetchLogs } from '../lib/api'
   import { LINES, LogPages, nearEnd } from '../lib/pages.svelte'
   import { ago, bytes, dateTime, firstLine, hhmm, hms, patternParts, plural, searchTerms } from '../lib/format'
