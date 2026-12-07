@@ -26,7 +26,7 @@
       {@const active = c.id === app.activeId}
       <button class="it" class:sel={active} role="menuitemradio" aria-checked={active} onclick={() => pick(c.id)}>
         <span class="dot {active ? dot : 'off'}"></span>
-        <span class="l"><b>{c.name}</b><br /><span class="muted mono" style="font-size:11px">{target(c)}</span></span>
+        <span class="l"><b>{c.name}</b><br /><span class="muted mono" style="font-size:var(--fs-xs)">{target(c)}</span></span>
         <span class="r">{active && app.conn?.latencyMs != null ? `${app.conn.latencyMs} ms` : c.kind === 'ssh' ? 'SSH' : 'Local'}</span>
       </button>
     {/each}

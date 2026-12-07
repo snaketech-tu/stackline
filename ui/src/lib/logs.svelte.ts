@@ -78,9 +78,11 @@ export class LogsState extends LogFilters {
   recent = $state<string[]>(loadRecent())
   live = $state(false)
   collapse = $state(true)
-  /** Error groups above the stream (it gets the full width) or beside it. */
-  groupsAt = $state<'top' | 'side'>(load('stackline-groups-at') === 'side' ? 'side' : 'top')
+  /** Error groups beside the stream (the default, so the stream starts high) or above it. */
+  groupsAt = $state<'top' | 'side'>(load('stackline-groups-at') === 'top' ? 'top' : 'side')
   groupsOpen = $state(load('stackline-groups-open') !== '0')
+  /** The log volume chart above the stream. Off by default on small screens, where it would push the lines down. */
+  chartOpen = $state(load('stackline-chart-open') ? load('stackline-chart-open') === '1' : typeof innerWidth === 'undefined' || innerWidth > 760)
   /** The stream fills the window. */
   maxi = $state(false)
 
@@ -128,6 +130,11 @@ export class LogsState extends LogFilters {
   setGroupsAt(v: 'top' | 'side') {
     this.groupsAt = v
     save('stackline-groups-at', v)
+  }
+
+  toggleChart() {
+    this.chartOpen = !this.chartOpen
+    save('stackline-chart-open', this.chartOpen ? '1' : '0')
   }
 
   toggleGroups() {

@@ -11,11 +11,23 @@ its GitHub release, and Stackline shows it in the update dialog.
 - **Other pages cannot use your session.** Requests that change something must come from Stackline's own page. Before, a page served from another port of your computer could clear the stored logs. Saving a log export is now a request that only the page can send
 - Every page and API answer carries a Content-Security-Policy and may not be shown in a frame
 - Updates signed before the running version was built are refused, so an older release cannot be offered as an update
+- Updated `serde_json`, `url`, `cookie` and the desktop updater (and with it `zip`) past known advisories
+
+### Changed
+- **The log stream starts higher.** Search, levels, Live and Download share one bar, the volume chart is smaller and can be hidden (it starts hidden on a phone), log rows are denser, and error groups sit beside the stream from 1100px
+- **A connection that cannot be reached says why and what to try**, with buttons to retry, switch to a working connection or check the settings, instead of an empty page and a raw error. The Connections page shows the state of every connection, not only the active one
+- **Lists start with the cursor on the first row**, so Enter and the action keys work at once
+- **Single-key shortcuts can be switched off** in Preferences, for speech input or when they get in the way. Ctrl K, the arrow keys and Esc keep working
+- Light mode text and status colours meet the WCAG AA contrast ratio, and buttons are at least 32px (44px on touch screens)
+- One type scale and spacing scale across the app
 
 ### Fixed
+- The services list and the inspector beside it no longer scroll sideways: long images and ports are cut with the whole value on hover, and the inspector's image and service ID have a copy button
+- On a phone the log timestamp no longer runs into the level
 - Error hints such as "Is Docker running?" now also appear when Windows describes the error in another language
 - Settings refuse a log store larger than 1 TB
 - A development build on Windows is recognised as one and does not offer to update itself
+
 ## 0.8.0
 
 A calmer interface: the same pages and the same colors, with less decoration in the way of your logs.

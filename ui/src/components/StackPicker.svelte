@@ -31,7 +31,7 @@
       {@const s = stackState(st.services)}
       <button class="it" class:sel={app.scope === st.name} role="menuitemradio" aria-checked={app.scope === st.name} onclick={() => pick(st.name)}>
         <span class="dot {s.cls === 'ok' ? '' : s.cls || 'off'}"></span>
-        <span class="l">{st.name} <span class="muted" style="font-size:11px">{st.kind}</span></span>
+        <span class="l">{st.name} <span class="muted" style="font-size:var(--fs-xs)">{st.kind}</span></span>
         <span class="r">{st.services.length}</span>
       </button>
     {/each}

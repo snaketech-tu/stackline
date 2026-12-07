@@ -12,7 +12,7 @@ export class ListState {
   tab = $state<ListTab>('all')
   /** Column id and direction; null is the list's own order. */
   sort = $state<{ col: string; desc: boolean } | null>(null)
-  /** Key of the row the cursor is on. Shown only once someone moved it (a key, a click, a link). */
+  /** Key of the row the cursor is on. The list puts it on the first row it shows when it is unset. */
   cursor = $state<string | null>(null)
 
   /** Sorts by a column: first ascending, then descending, then back to the list's own order. */

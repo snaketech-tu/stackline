@@ -37,6 +37,8 @@ export interface Snapshot {
 export interface ConnState {
   status: 'connecting' | 'connected' | 'error'; error: string | null; latencyMs: number | null
   endpoint: string | null; updatedAt: number | null; logsSyncedAt: number | null; logErrors: string[]
+  /** Why the way Docker is reached is less safe than it should be (a local port on Windows). */
+  warning?: string | null
   /** The connection reaches another host than its stored logs come from; collecting waits for an answer. */
   otherHost?: boolean
 }

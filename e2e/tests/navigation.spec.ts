@@ -4,10 +4,9 @@ import { inspector, open, serviceRow } from './helpers'
 test('the keyboard drills from a stack to its services and tasks, and Back returns', async ({ page }) => {
   await open(page, 'stacks')
   const bar = page.getByLabel('Actions')
-  // Nothing is picked until the cursor moves, so no action can hit a row out of sight.
-  await expect(bar.getByRole('button', { name: /^Services/ })).toBeDisabled()
-  await page.keyboard.press('j')
+  // The cursor starts on the first row, so Enter works straight away.
   await expect(bar).toContainText('demo')
+  await expect(bar.getByRole('button', { name: /^Services/ })).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#services\?stack=demo$/)
   await expect(page.locator('.scopechip')).toContainText('of stack demo')
@@ -75,4 +74,30 @@ test('the stack picker narrows every list, and : and ? open the palette and the 
   await expect(page.getByRole('dialog', { name: 'Keys' })).toContainText('Follow its logs in the workspace below')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Keys' })).toHaveCount(0)
+})
+
+test('single-key shortcuts can be switched off, and the arrow keys keep working', async ({ page }) => {
+  await open(page, 'prefs')
+  const shortcuts = page.getByLabel('Single-key shortcuts')
+  await shortcuts.uncheck()
+  await open(page, 'services')
+  const first = await page.locator('.rlist tbody tr.cur').getAttribute('data-key')
+  await page.keyboard.press('j')
+  await expect(page.locator('.rlist tbody tr.cur')).toHaveAttribute('data-key', first!)
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('.rlist tbody tr.cur')).not.toHaveAttribute('data-key', first!)
+  // Back on for the other tests.
+  await open(page, 'prefs')
+  await shortcuts.check()
+})
+
+test('the services list and the inspector beside it never scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, 'services')
+  const wide = (sel: string) => page.locator(sel).evaluate((el) => el.scrollWidth - el.clientWidth)
+  expect(await wide('.rlist .tw')).toBeLessThanOrEqual(1)
+  await serviceRow(page, 'demo/shop').click()
+  await expect(inspector(page, 'demo_shop')).toBeVisible()
+  expect(await wide('.rlist .tw')).toBeLessThanOrEqual(1)
+  expect(await wide('.drawer .db')).toBeLessThanOrEqual(1)
 })

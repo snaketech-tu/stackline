@@ -52,6 +52,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/meta", get(meta))
         .route("/connections", get(list_connections).post(create_connection))
         .route("/connections/test", post(test))
+        .route("/connections/states", get(connection_states))
         .route("/connections/{id}", put(update_connection).delete(delete_connection))
         .route("/c/{id}/snapshot", get(snapshot))
         .route("/c/{id}/pins", put(put_pins))
@@ -87,6 +88,11 @@ async fn meta(st: St) -> Json<Value> {
         "platform": std::env::consts::OS,
         "configWarning": st.manager.config_warning,
     }))
+}
+
+/// How every opened connection is doing, so the list can show more than the active one.
+async fn connection_states(st: St) -> Json<Value> {
+    Json(json!(st.manager.states()))
 }
 
 async fn list_connections(st: St) -> Json<Value> {

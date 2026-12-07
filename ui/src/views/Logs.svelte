@@ -185,7 +185,7 @@
 
   function keydown(e: KeyboardEvent) {
     const tag = (document.activeElement as HTMLElement | null)?.tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || app.drawer || app.palette || app.help || app.ask || e.ctrlKey || e.metaKey || e.altKey) return
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || app.drawer || app.palette || app.help || app.ask || e.ctrlKey || e.metaKey || e.altKey || !app.keyAllowed(e)) return
     if (e.key === 'f') {
       L.maxi = !L.maxi
     } else if (e.key === 't') {
@@ -200,7 +200,7 @@
       search?.focus()
     } else if (e.key === 'j' || e.key === 'k') {
       // Move through the stream rows.
-      const list = [...(streamEl?.querySelectorAll<HTMLElement>('.stream > .row') ?? [])]
+      const list = [...(streamEl?.querySelectorAll<HTMLElement>('.stream > .row > .toggle') ?? [])]
       if (!list.length) return
       const i = list.indexOf(document.activeElement as HTMLElement)
       const next = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + (e.key === 'j' ? 1 : -1)))]
@@ -218,10 +218,16 @@
 
 <svelte:window onkeydown={keydown} />
 
-<section class="panel">
+<!-- One toolbar, a thin volume strip, then the stream: the lines are what this page is for. -->
+<section class="panel logbar">
   <div class="pb fbar">
     <RangePicker bind:open={rangeOpen} />
     <SourcePicker />
+    <label class="search">
+      <Icon name="search" size={14} />
+      <input bind:this={search} bind:value={qInput} placeholder="Search, or service:api level:error replica:2" autocomplete="off" spellcheck="false" aria-label="Search the logs" />
+      {#if qInput}<button class="ib hit" onclick={() => setQ('')} aria-label="Clear search"><Icon name="x" size={12} /></button>{:else}<kbd class="hide-sm">/</kbd>{/if}
+    </label>
     <span class="lvgroup" role="group" aria-label="Levels">
       {#each LEVELS as l (l)}
         <button class="lv" aria-pressed={L.levels.has(l)} onclick={(e) => L.pickLevel(l, e.shiftKey || e.metaKey || e.ctrlKey)}
@@ -230,57 +236,55 @@
         </button>
       {/each}
     </span>
-  </div>
-  <div class="pb fbar" style="padding-top:0">
-    <label class="search">
-      <Icon name="search" size={14} />
-      <input bind:this={search} bind:value={qInput} placeholder="Search, or service:api level:error replica:2" autocomplete="off" spellcheck="false" />
-      {#if qInput}<button class="ib" style="width:22px;height:22px" onclick={() => setQ('')} aria-label="Clear search"><Icon name="x" size={12} /></button>{:else}<kbd class="hide-sm">/</kbd>{/if}
-    </label>
     <button class="ctl" class:live={L.live} aria-pressed={L.live} onclick={toggleLive}><span class="live-dot"></span>Live</button>
     <button class="ctl" onclick={() => app.copy(app.logLink(), 'Link copied. It opens this view with the same time range, in a browser or pasted into Ctrl K.')}
-      title="Copy a link to this view, with its time range fixed"><Icon name="link" size={14} /><span class="hide-sm">Copy link</span></button>
+      title="Copy a link to this view, with its time range fixed" aria-label="Copy a link to this view"><Icon name="link" size={14} /><span class="hide-md">Copy link</span></button>
     <DownloadMenu />
   </div>
-  <div class="ph" style="border-top:1px solid var(--line);border-bottom:0;padding-bottom:0">
-    <h2>Log volume</h2>
-    <span class="muted mono" style="font-size:12px">
+  <div class="volume-meta">
+    <span class="mono">
       {#if L.preset === 'auto'}since {hhmm(shown.from || L.window()[0])}{:else}{L.rangeLabel(app.now)}{/if}
     </span>
     {#if L.preset !== 'auto'}<button class="btn ghost sm" onclick={() => L.zoomOut()} title="Twice as long ( - )">Zoom out</button>{/if}
     {#if !L.preset}<button class="btn ghost sm" onclick={() => L.setPreset('auto')} title="Back to all stored lines">Reset range</button>{/if}
-    {#if loading}<span class="spinner" style="width:12px;height:12px"></span>{/if}
-    <span class="pill ok hide-sm" title="Logs are collected per replica and kept on this computer" style="font-size:11.5px">
+    {#if loading}<span class="spinner sm"></span>{/if}
+    <span class="pill ok hide-sm" title="Logs are collected per replica and kept on this computer">
       <span class="dot"></span>Local store · {app.settings?.retentionDays ?? 2} {app.settings?.retentionDays === 1 ? 'day' : 'days'}{#if stats} · {bytes(stats.bytes)}{/if}{#if res?.syncedAt} · synced {ago(res.syncedAt, app.now)}{/if}
     </span>
     <span class="spacer"></span>
-    <div class="legend">
-      <span><i style="background:var(--err)"></i>Error</span><span><i style="background:var(--warn)"></i>Warn</span>
-      <span><i style="background:var(--info);opacity:.6"></i>Info</span><span><i style="background:var(--dbg);opacity:.6"></i>Debug</span>
-      <span><i class="line" style="background:var(--exc)"></i>Exceptions</span>
-      {#if events.length}
-        <span title="Containers that started, stopped, crashed or failed a health check in this range"><i class="mark" style="background:var(--err)"></i>{crashes ? plural(crashes, 'crash', 'crashes') : 'Starts and stops'}</span>
-      {/if}
-    </div>
+    {#if L.chartOpen}
+      <div class="legend hide-md">
+        <span><i style="background:var(--err)"></i>Error</span><span><i style="background:var(--warn)"></i>Warn</span>
+        <span><i style="background:var(--info);opacity:.6"></i>Info</span><span><i style="background:var(--dbg);opacity:.6"></i>Debug</span>
+        <span><i class="line" style="background:var(--exc)"></i>Exceptions</span>
+        {#if events.length}
+          <span title="Containers that started, stopped, crashed or failed a health check in this range"><i class="mark" style="background:var(--err)"></i>{crashes ? plural(crashes, 'crash', 'crashes') : 'Starts and stops'}</span>
+        {/if}
+      </div>
+    {/if}
+    <button class="btn ghost sm" aria-expanded={L.chartOpen} onclick={() => L.toggleChart()} title={L.chartOpen ? 'Hide the log volume chart' : 'Show the log volume chart; drag across it to zoom'}>
+      <Icon name="chart" size={14} />{L.chartOpen ? 'Hide chart' : 'Chart'}
+    </button>
   </div>
-  {#if res}
-    <Histogram buckets={res.result.histogram} from={shown.from} to={shown.to} marks={events} onrange={(a, z) => L.zoom(a, z)} />
-  {:else}
-    <div class="center-empty" style="padding:70px"><span class="spinner"></span></div>
+  {#if L.chartOpen}
+    {#if res}
+      <Histogram buckets={res.result.histogram} from={shown.from} to={shown.to} marks={events} height={64} onrange={(a, z) => L.zoom(a, z)} />
+    {:else}
+      <div class="center-empty" style="height:96px"><span class="spinner"></span></div>
+    {/if}
   {/if}
 </section>
-
 {#if error}<div class="err-banner">{error}</div>{/if}
 {#if res?.logErrors.length}
-  <div class="warn-banner"><span><b>Some logs could not be read.</b><br /><span class="muted" style="font-size:12.5px">{res.logErrors.slice(0, 3).join(' · ')}</span></span></div>
+  <div class="warn-banner"><span><b>Some logs could not be read.</b><br /><span class="muted small">{res.logErrors.slice(0, 3).join(' · ')}</span></span></div>
 {/if}
 
-<div class="logs-grid" class:side>
+<div class="logs-grid" class:beside={side}>
   {#if L.groupsOpen && !L.maxi}
   <section class="panel groups" class:above={!side}>
     <div class="ph">
       <h2>Error groups</h2>
-      {#if groups.length}<span class="muted" style="font-size:12px">{plural(groups.length, 'group')} · {groupEvents.toLocaleString()} events</span>{/if}
+      {#if groups.length}<span class="muted small">{plural(groups.length, 'group')} · {groupEvents.toLocaleString()} events</span>{/if}
       <span class="spacer"></span>
       <button class="ib hide-sm" onclick={() => L.setGroupsAt(side ? 'top' : 'side')}
         title={side ? 'Put the groups above the stream, so the lines get the full width' : 'Put the groups beside the stream'}
@@ -313,7 +317,7 @@
   <section class="panel streampanel" class:maxi={L.maxi} bind:this={streamEl}>
     <div class="ph">
       <h2>Log stream</h2>
-      {#if res}<span class="muted" style="font-size:12px">{res.result.total.toLocaleString()} lines{#if pages.more} · newest {pages.entries.length.toLocaleString()} shown{/if}</span>{/if}
+      {#if res}<span class="muted small">{res.result.total.toLocaleString()} lines{#if pages.more} · newest {pages.entries.length.toLocaleString()} shown{/if}</span>{/if}
       {#if L.maxi}<span class="pill hide-sm">{app.active?.name}</span>{/if}
       <span class="spacer"></span>
       {#if !L.groupsOpen && !L.maxi}
@@ -356,7 +360,7 @@
             <button class="btn ghost sm" onclick={() => pages.retry(app.activeId, L.params(), app.describe)}>Try again</button>
           {:else if pages.more && !pages.full}
             <button class="btn sm" onclick={() => pages.loadOlder(app.activeId, L.params(), app.describe)} disabled={pages.loadingOlder}>
-              {#if pages.loadingOlder}<span class="spinner" style="width:12px;height:12px"></span>Loading older lines{:else}Show {LINES.step.toLocaleString()} older lines{/if}
+              {#if pages.loadingOlder}<span class="spinner sm"></span>Loading older lines{:else}Show {LINES.step.toLocaleString()} older lines{/if}
             </button>
             <span class="muted">{pages.entries.length.toLocaleString()} of {res.result.total.toLocaleString()} shown</span>
           {:else if pages.more}

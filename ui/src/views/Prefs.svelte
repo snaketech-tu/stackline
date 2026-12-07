@@ -135,6 +135,13 @@
       </span>
       <span class="d">Follows your system until you pick light or dark. The button in the top bar switches it too.</span>
     </div>
+    <div class="set">
+      <label class="l" for="pref-shortcuts">Single-key shortcuts</label>
+      <span class="c">
+        <span class="switch"><input type="checkbox" id="pref-shortcuts" checked={app.shortcuts} onchange={(e) => app.setShortcuts(on(e))} /><i></i></span>
+      </span>
+      <span class="d">Keys like <kbd>j</kbd>, <kbd>/</kbd> and <kbd>g</kbd> <kbd>l</kbd> move around without the mouse. Switch them off if you use speech input or they get in the way. <kbd>Ctrl</kbd> <kbd>K</kbd>, the arrow keys and <kbd>Esc</kbd> keep working.</span>
+    </div>
   </section>
 
   <section class="panel">
@@ -173,7 +180,7 @@
   </section>
 
   <section class="panel">
-    <div class="ph"><h2>Log collection</h2><span class="pill ok" style="font-size:11.5px">read-only</span></div>
+    <div class="ph"><h2>Log collection</h2><span class="pill ok" style="font-size:var(--fs-xs)">read-only</span></div>
     {@render toggle('collectAtStart', 'Collect every connection from the start', 'Connects to all saved connections when Stackline starts and keeps their logs, so they are there when something breaks on a host you have not opened. Off: only connections you open are collected.')}
     {@render select('retentionDays', 'Keep logs for', 'Older lines are deleted from this computer. The server is never touched.', opts([1, 2, 3, 7, 14, 30, 90], s.retentionDays), (d) => (d === 1 ? '1 day' : `${d} days`))}
     {@render select('maxStoreMb', 'Max local storage', 'When the store is full, the oldest lines go first.', opts([512, 1024, 2048, 5120, 10240, 20480], s.maxStoreMb), (mb) => (mb >= 1024 ? mb / 1024 + ' GB' : mb + ' MB'))}
@@ -212,7 +219,7 @@
           <button class="btn" onclick={() => (confirmClear = true)}>Clear stored logs…</button>
         {/if}
       </span>
-      <span class="d mono" style="font-size:11.5px;word-break:break-all">{app.meta?.storePath}</span>
+      <span class="d mono" style="font-size:var(--fs-xs);word-break:break-all">{app.meta?.storePath}</span>
     </div>
     {#if stats?.maintenanceError}
       <div class="maint" role="alert"><Icon name="bell" size={14} /><span><b>Old lines could not be removed.</b> The store can grow past its limit until this works again: {stats.maintenanceError}</span></div>

@@ -244,7 +244,7 @@
 
 <div class="grid2" style="align-items:start">
   <section class="panel">
-    <div class="ph"><h2>Needs attention</h2><span class="spacer"></span><span class="muted" style="font-size:12px">{plural(attn.length, 'item')}</span></div>
+    <div class="ph"><h2>Needs attention</h2><span class="spacer"></span><span class="muted" style="font-size:var(--fs-xs)">{plural(attn.length, 'item')}</span></div>
     <div class="attn">
       {#each attn as a, i (i)}
         <div class="ai">
@@ -284,7 +284,7 @@
   <section class="panel">
     <div class="ph">
       <h2>Host</h2>
-      <span class="mono muted hide-sm" style="font-size:12px">{host.name} · {host.os} · {host.engine} {host.dockerVersion}</span>
+      <span class="mono muted hide-sm" style="font-size:var(--fs-xs)">{host.name} · {host.os} · {host.engine} {host.dockerVersion}</span>
       <span class="spacer"></span>
       {#if snap.nodes[0]}<button class="btn ghost" onclick={() => (app.drawer = { kind: 'node', id: snap.nodes[0].id })}>Details</button>{/if}
     </div>
@@ -302,7 +302,7 @@
       {#each snap.nodes as n (n.id)}
         {@const mem = memPct(n.memUsed, n.memTotal)}
         <button type="button" class="ncard" onclick={() => (app.drawer = { kind: 'node', id: n.id })}>
-          <div class="h"><span class="dot {nodeDot(n)}"></span>{n.hostname}<span class="spacer"></span><span class="muted" style="font-weight:400;font-size:11.5px">{n.role === 'manager' ? (n.leader ? 'leader' : 'mgr') : 'wkr'}</span></div>
+          <div class="h"><span class="dot {nodeDot(n)}"></span>{n.hostname}<span class="spacer"></span><span class="muted" style="font-weight:400;font-size:var(--fs-xs)">{n.role === 'manager' ? (n.leader ? 'leader' : 'mgr') : 'wkr'}</span></div>
           <div class="r"><span>CPU</span><span class="bar"><i class:hot={(n.cpuPercent ?? 0) > 70} style:width="{n.cpuPercent ?? 0}%"></i></span><span class="mono">{pct(n.cpuPercent)}</span></div>
           <div class="r"><span>Mem</span><span class="bar"><i class:hot={(mem ?? 0) > 75} style:width="{mem ?? 0}%"></i></span><span class="mono">{pct(mem)}</span></div>
         </button>

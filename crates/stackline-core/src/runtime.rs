@@ -386,6 +386,12 @@ impl Manager {
     /// for every connection (`--read-only` or `STACKLINE_READ_ONLY`).
     /// Changes are only allowed while the connection reaches the server
     /// they were allowed for.
+    /// The state of every opened connection, by id. Connections that are
+    /// not opened (log collection switched off at start) are left out.
+    pub fn states(&self) -> HashMap<String, ConnState> {
+        self.runtimes.lock().unwrap().iter().map(|(id, rt)| (id.clone(), rt.state())).collect()
+    }
+
     pub fn access(&self, id: &str) -> Access {
         let forced = read_only_forced();
         let host = self.runtimes.lock().unwrap().get(id).and_then(|r| r.identity());

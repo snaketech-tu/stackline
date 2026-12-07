@@ -259,6 +259,23 @@ async fn deleting_a_connection_forgets_its_pins_and_its_collect_choice() {
 }
 
 #[tokio::test]
+async fn the_state_of_every_opened_connection_is_listed() {
+    let app = app();
+    for (name, port) in [("One", 9), ("Two", 10)] {
+        let input = json!({ "name": name, "kind": "local", "endpoint": format!("tcp://127.0.0.1:{port}") });
+        let (status, c) = send(&app, req("POST", "/api/connections", Some(input))).await;
+        assert_eq!(status, StatusCode::OK, "{c}");
+    }
+    let (status, states) = send(&app, req("GET", "/api/connections/states", None)).await;
+    assert_eq!(status, StatusCode::OK, "{states}");
+    for id in ["one", "two"] {
+        let s = &states[id]["status"];
+        assert!(matches!(s.as_str(), Some("connecting" | "connected" | "error")), "{id}: {states}");
+    }
+    app.state.manager.shutdown();
+}
+
+#[tokio::test]
 async fn a_connection_is_read_only_until_switched_and_again_on_another_host() {
     let app = app();
     let input = json!({ "name": "Prod EU", "kind": "ssh", "target": "deploy@203.0.113.10", "socket": "/var/run/docker.sock" });

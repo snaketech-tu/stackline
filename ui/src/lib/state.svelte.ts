@@ -66,6 +66,8 @@ class AppState {
   /** Replaced as a whole on every refresh, so it needs no deep reactivity. */
   snap = $state.raw<Snapshot | null>(null)
   conn = $state<ConnState | null>(null)
+  /** The state of every opened connection, by id, for the Connections list. */
+  states = $state.raw<Record<string, ConnState>>({})
   pins = $state<string[]>([])
   /** Which services of the active connection have their logs collected. */
   collect = $state<Collect>({ only: false, services: [] })
@@ -101,6 +103,8 @@ class AppState {
   /** The log workspace at the bottom. */
   dock = new DockState()
   theme = $state<Theme>((load('stackline-theme') as Theme) || 'system')
+  /** Single-character shortcuts (j, /, g l…). People using speech input may need them off (WCAG 2.1.4). */
+  shortcuts = $state(load('stackline-shortcuts') !== '0')
   toast = $state<{ text: string; kind: 'ok' | 'err' } | null>(null)
   /** Set when the API cannot be used at all (server gone, signed out). */
   fatal = $state<string | null>(null)
@@ -240,6 +244,11 @@ class AppState {
     return { from: Math.floor(Math.max(to - max, Math.min(oldest, to - 15 * 60e3))), to }
   }
 
+  /** The state of a connection: the active one from its own refresh, others from the list of all. */
+  stateOf(id: string): ConnState | null {
+    return id === this.activeId ? this.conn : (this.states[id] ?? null)
+  }
+
   describe(e: unknown): string {
     if (e instanceof ApiError && e.status === 401)
       return 'This page is not signed in. Open Stackline with the link it printed when it started.'
@@ -346,10 +355,11 @@ class AppState {
     const started = Date.now()
     try {
       const now = Date.now()
-      const [res, errors, deploys] = await Promise.all([
+      const [res, errors, deploys, states] = await Promise.all([
         api<SnapshotResponse>(`/c/${encodeURIComponent(id)}/snapshot`),
         api<ErrorSummary>(`/c/${encodeURIComponent(id)}/errors`).catch(() => null),
         fetchDeploys(id, { from: now - 24 * 3600e3, to: now + 60e3 }).catch(() => null),
+        api<Record<string, ConnState>>('/connections/states').catch(() => null),
       ])
       if (seq !== this.#seq) return
       this.conn = res.state
@@ -360,6 +370,7 @@ class AppState {
       if (!this.#accessBusy && this.#accessAt < started) this.access = res.access ?? { writable: false, forced: false }
       if (errors) this.errors = errors
       if (deploys) this.deploys = deploys
+      if (states) this.states = states
       this.fatal = null
     } catch (e) {
       if (seq !== this.#seq) return
@@ -521,6 +532,16 @@ class AppState {
   async clearService(name: string) {
     await post(`/c/${encodeURIComponent(this.activeId)}/usage/clear`, { service: name })
     this.notify(`Deleting the stored lines of ${name}. This runs in the background; Preferences shows when it is done.`)
+  }
+
+  setShortcuts(on: boolean) {
+    this.shortcuts = on
+    save('stackline-shortcuts', on ? '1' : '0')
+  }
+
+  /** Whether a key press may run a shortcut: keys that type a character only while shortcuts are on. */
+  keyAllowed(e: KeyboardEvent): boolean {
+    return this.shortcuts || e.key.length !== 1
   }
 
   /** The theme button in the top bar: system → light → dark → system. */
