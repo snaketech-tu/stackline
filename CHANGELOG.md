@@ -24,6 +24,9 @@ its GitHub release, and Stackline shows it in the update dialog.
 ### Fixed
 - The services list and the inspector beside it no longer scroll sideways: long images and ports are cut with the whole value on hover, and the inspector's image and service ID have a copy button
 - On a phone the log timestamp no longer runs into the level
+
+### Internal
+- CI builds the desktop app on Windows and macOS, runs smoke tests of the built app on Windows, unit tests for the UI logic, and `cargo audit` and `npm audit`
 - Error hints such as "Is Docker running?" now also appear when Windows describes the error in another language
 - Settings refuse a log store larger than 1 TB
 - A development build on Windows is recognised as one and does not offer to update itself

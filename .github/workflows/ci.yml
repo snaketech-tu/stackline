@@ -183,3 +183,38 @@ jobs:
             e2e/playwright-report
             e2e/test-results
           retention-days: 7
+
+  # The built app on Windows, where the Docker-based UI tests cannot run: it starts,
+  # serves its page with the security headers, explains that Docker is missing,
+  # and refuses changes from other pages.
+  smoke-windows:
+    needs: ui
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-dist
+          path: ui/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p stackline
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install chromium
+        working-directory: e2e
+      - run: npx playwright test --project smoke
+        working-directory: e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-smoke-windows-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

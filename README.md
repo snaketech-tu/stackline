@@ -389,6 +389,11 @@ The [swarm tests](e2e/tests/swarm.spec.ts) need the demo Swarm stack instead
 `dev/demo`) and run with `npx playwright test --project swarm`. CI runs them in
 a job of their own.
 
+The [smoke tests](e2e/tests/smoke.spec.ts) need no Docker at all and run on any
+system, Windows included: `npx playwright test --project smoke`. They check that
+the built app starts, sends its security headers, explains that Docker is
+missing and refuses changes from other pages. CI runs them on Windows.
+
 ## License
 
 Licensed under [Apache-2.0](LICENSE).
