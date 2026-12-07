@@ -302,11 +302,10 @@ fn self_install_blocker(exe: &Path) -> Option<String> {
     if pubkey().is_none() {
         return Some(format!("This build was made without an update signing key. {MANUAL}"));
     }
-    let s = exe.to_string_lossy();
-    if s.contains("/Cellar/") || s.contains("/homebrew/") {
+    if in_folder(exe, &["Cellar"]) || in_folder(exe, &["homebrew"]) {
         return Some("Stackline was installed with Homebrew. Run `brew upgrade stackline` to update.".into());
     }
-    if s.contains("/target/debug/") || s.contains("/target/release/") {
+    if in_folder(exe, &["target", "debug"]) || in_folder(exe, &["target", "release"]) {
         return Some("This is a development build. Pull and rebuild to update.".into());
     }
     let dir = exe.parent()?;
@@ -318,6 +317,12 @@ fn self_install_blocker(exe: &Path) -> Option<String> {
         }
         Err(_) => Some(format!("Stackline cannot write to {}. Update it the way you installed it. {MANUAL}", dir.display())),
     }
+}
+
+/// Whether `path` lies in folders named `names`, one inside the other, on any platform.
+fn in_folder(path: &Path, names: &[&str]) -> bool {
+    let dirs: Vec<&std::ffi::OsStr> = path.parent().into_iter().flat_map(|p| p.components()).map(|c| c.as_os_str()).collect();
+    dirs.windows(names.len()).any(|w| w.iter().zip(names).all(|(d, n)| *d == std::ffi::OsStr::new(n)))
 }
 
 fn pubkey() -> Option<String> {
@@ -383,7 +388,30 @@ fn verify(data: &[u8], sig_b64: &str) -> Result<()> {
     let sig_text = String::from_utf8(b64.decode(sig_b64.trim())?)?;
     let pk = minisign_verify::PublicKey::decode(&key_text).map_err(|e| anyhow!("bad update key: {e}"))?;
     let sig = minisign_verify::Signature::decode(&sig_text).map_err(|e| anyhow!("bad signature file: {e}"))?;
-    pk.verify(data, &sig, false).map_err(|_| anyhow!("the download's signature does not match. It was not installed."))
+    pk.verify(data, &sig, false).map_err(|_| anyhow!("the download's signature does not match. It was not installed."))?;
+    check_signed_after(sig.trusted_comment(), BUILT_AT)
+}
+
+/// Unix seconds, at the latest when this executable was built.
+const BUILT_AT: i64 = match i64::from_str_radix(env!("STACKLINE_BUILT_AT"), 10) {
+    Ok(t) => t,
+    Err(_) => 0,
+};
+
+/// Refuses a download that was signed before this executable was built: a
+/// genuine but older release offered as an update would be a downgrade.
+/// The signer puts `timestamp:<unix seconds>` into the signed comment, so the
+/// time cannot be changed without breaking the signature.
+fn check_signed_after(trusted_comment: &str, built_at: i64) -> Result<()> {
+    let signed_at = trusted_comment
+        .split(['\t', ' '])
+        .find_map(|part| part.strip_prefix("timestamp:"))
+        .and_then(|t| t.parse::<i64>().ok())
+        .ok_or_else(|| anyhow!("the download's signature has no time. It was not installed."))?;
+    if signed_at < built_at {
+        bail!("the download is older than this version. It was not installed.");
+    }
+    Ok(())
 }
 
 /// Starts the new executable in place of this process, keeping the address,
@@ -430,6 +458,24 @@ mod tests {
         let versions: Vec<_> = got.iter().map(|r| r.version.as_str()).collect();
         assert_eq!(versions, ["0.10.0", "0.3.0"]);
         assert_eq!(got[0].name, "v0.10.0");
+    }
+
+    #[test]
+    fn development_and_homebrew_builds_are_found_on_every_platform() {
+        assert!(in_folder(Path::new("/home/me/stackline/target/debug/stackline"), &["target", "debug"]));
+        assert!(in_folder(&Path::new("C:\\src\\stackline").join("target").join("release").join("stackline.exe"), &["target", "release"]));
+        assert!(in_folder(Path::new("/opt/homebrew/bin/stackline"), &["homebrew"]));
+        assert!(!in_folder(Path::new("/usr/local/bin/target"), &["target", "debug"]));
+        assert!(!in_folder(Path::new("/srv/debug/target/stackline"), &["target", "debug"]));
+    }
+
+    #[test]
+    fn downloads_signed_before_this_build_are_refused() {
+        let comment = |t: i64| format!("timestamp:{t}\tfile:stackline-x86_64-pc-windows-msvc.exe");
+        assert!(check_signed_after(&comment(2_000), 1_000).is_ok());
+        assert!(check_signed_after(&comment(1_000), 1_000).is_ok());
+        assert!(check_signed_after(&comment(999), 1_000).unwrap_err().to_string().contains("older"));
+        assert!(check_signed_after("file:stackline", 1_000).is_err());
     }
 
     #[test]

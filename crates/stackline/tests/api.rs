@@ -121,6 +121,51 @@ async fn only_answers_on_its_own_address() {
 }
 
 #[tokio::test]
+async fn pages_from_other_ports_cannot_change_anything() {
+    let app = app();
+    let from = |origin: &str, site: &str| {
+        let mut r = req("POST", "/api/store/clear", None);
+        r.headers_mut().insert(header::ORIGIN, origin.parse().unwrap());
+        r.headers_mut().insert("sec-fetch-site", site.parse().unwrap());
+        r
+    };
+    // The browser sends the session cookie to every port of this computer.
+    let (status, body) = send(&app, from("http://127.0.0.1:3000", "same-site")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = send(&app, from("http://evil.example", "cross-site")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Stackline's own page.
+    let (status, body) = send(&app, from(&format!("http://{HOST}"), "same-origin")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+#[tokio::test]
+async fn every_response_carries_the_security_headers() {
+    let app = app();
+    for r in [req("GET", "/api/meta", None), req("GET", "/", None), Request::builder().uri("/api/meta").body(Body::empty()).unwrap()] {
+        let res = app.router.clone().oneshot(r).await.unwrap();
+        let h = res.headers();
+        let csp = h.get("content-security-policy").expect("a CSP").to_str().unwrap();
+        assert!(csp.contains("frame-ancestors 'none'") && csp.contains("script-src 'self'"), "{csp}");
+        assert_eq!(h["x-frame-options"], "DENY");
+        assert_eq!(h["x-content-type-options"], "nosniff");
+    }
+}
+
+#[tokio::test]
+async fn saving_an_export_needs_a_post() {
+    let app = app();
+    let path = "/api/c/none/logs/export?from=0&to=1";
+    // A GET only streams the file back; it never writes one.
+    let res = app.router.clone().oneshot(req("GET", &format!("{path}&save=true"), None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let (status, _) = send(&app, req("POST", path, None)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the route exists and checks the connection");
+    let (status, _) = send(&app, req("PUT", path, None)).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn listening_on_the_network_answers_ip_addresses_but_no_names() {
     let at = |app: &App, host: &str| {
         let r = Request::builder()
@@ -167,6 +212,14 @@ async fn settings_are_checked_before_they_are_saved() {
     let (status, body) = send(&app, req("PUT", "/api/settings", Some(s.clone()))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["error"].as_str().unwrap().contains("1 to 90"), "{body}");
+
+    for mb in [99, 2 * 1024 * 1024] {
+        let mut big = s.clone();
+        big["retentionDays"] = json!(14);
+        big["maxStoreMb"] = json!(mb);
+        let (status, body) = send(&app, req("PUT", "/api/settings", Some(big))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{mb} MB: {body}");
+    }
 
     s["retentionDays"] = json!(14);
     s["theme"] = json!("dark");
