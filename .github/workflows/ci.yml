@@ -25,6 +25,8 @@ jobs:
         working-directory: ui
       - run: npm run check
         working-directory: ui
+      - run: npm test
+        working-directory: ui
       - run: npm run build
         working-directory: ui
       - uses: actions/upload-artifact@v7
@@ -55,19 +57,26 @@ jobs:
       - run: cargo test
       - run: cargo build --release -p stackline
 
+  # The desktop app on every system it ships for, so a Windows or macOS only break shows before a release.
   desktop:
     needs: ui
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: ui-dist
           path: ui/dist
-      - run: |
+      - if: runner.os == 'Linux'
+        run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - name: Updater key in tauri.conf.json matches updater.pub
+        if: runner.os == 'Linux'
         run: |
           [ "$(jq -r .plugins.updater.pubkey desktop/src-tauri/tauri.conf.json)" = "$(tr -d '\r\n' < crates/stackline/updater.pub)" ] \
             || { echo "::error::plugins.updater.pubkey in desktop/src-tauri/tauri.conf.json must equal crates/stackline/updater.pub"; exit 1; }
@@ -75,6 +84,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy -p stackline-desktop -- -D warnings
       - run: cargo build -p stackline-desktop
+
+  # Known vulnerabilities in the Rust crates and npm packages Stackline is built from.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=high
+        working-directory: ui
+      - run: npm audit --audit-level=high
+        working-directory: e2e
 
   # Clicks through the UI of `stackline serve` in a browser, against the demo Compose project.
   e2e:

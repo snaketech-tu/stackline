@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vite'
 
@@ -10,5 +11,10 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 600,
+  },
+  // `npm test`: the logic in src/lib, next to the code it checks. The pages themselves are covered by e2e/.
+  test: {
+    include: ['src/**/*.test.ts'],
+    environment: 'node',
   },
 })
