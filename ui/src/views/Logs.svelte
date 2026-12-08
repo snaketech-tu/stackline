@@ -238,7 +238,7 @@
     </span>
     <button class="ctl" class:live={L.live} aria-pressed={L.live} onclick={toggleLive}><span class="live-dot"></span>Live</button>
     <button class="ctl" onclick={() => app.copy(app.logLink(), 'Link copied. It opens this view with the same time range, in a browser or pasted into Ctrl K.')}
-      title="Copy a link to this view, with its time range fixed" aria-label="Copy a link to this view"><Icon name="link" size={14} /><span class="hide-md">Copy link</span></button>
+      title="Copy a link to this view, with its time range fixed" aria-label="Copy link"><Icon name="link" size={14} /><span class="hide-md">Copy link</span></button>
     <DownloadMenu />
   </div>
   <div class="volume-meta">
