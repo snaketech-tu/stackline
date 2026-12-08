@@ -3,7 +3,7 @@
 Release notes for each version. The section of a version becomes the text of
 its GitHub release, and Stackline shows it in the update dialog.
 
-## Unreleased
+## 0.9.0
 
 ### Security
 - **SSH connections on Windows no longer open a port.** Each request to the server's Docker runs `docker system dial-stdio` over your `ssh` and talks to it through ssh's input and output, so no other program on the computer can reach the server's Docker. A server without the Docker CLI still gets a local port, and the connection says so
