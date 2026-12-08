@@ -22,6 +22,11 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0a0f13; --panel:#10171d; --panel-2:#151e25; --line:#1e2932; --fg:#e4ecf1; --muted:#8798a5; --accent:#2fd0bd; --accent-soft:#0f322f; --ok:#3ccf7b; --warn:#f3b63f; --err:#ff6464; --exc:#b88cff; --dbg:#5a6a77; --info:#4cb0d6; --side:#080c10; --side-2:#121b22; --side-fg:#e6eef2; --side-muted:#7d909c; --shadow:none; color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0a0f13; --panel:#10171d; --panel-2:#151e25; --line:#1e2932; --fg:#e4ecf1; --muted:#8798a5; --accent:#2fd0bd; --accent-soft:#0f322f; --ok:#3ccf7b; --warn:#f3b63f; --err:#ff6464; --exc:#b88cff; --dbg:#5a6a77; --info:#4cb0d6; --side:#080c10; --side-2:#121b22; --side-fg:#e6eef2; --side-muted:#7d909c; --shadow:none; color-scheme:dark}
 html,body,#app{height:100%}
+/* The app fills the window and scrolls inside its panes, so the page itself never scrolls.
+   Scroll panes are positioned so absolutely placed bits inside them (like .sr labels in table
+   headers) stay inside the pane instead of making the page taller than the window. */
+html,body{overflow:hidden;overscroll-behavior:none}
+.app,.view,.drawer .db{position:relative}
 body{margin:0}
 body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:var(--fs-md);line-height:1.45}
 *{box-sizing:border-box}

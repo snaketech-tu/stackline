@@ -7,6 +7,7 @@ its GitHub release, and Stackline shows it in the update dialog.
 
 ### Fixed
 - The update manifest of a release always lists every platform. 0.9.0's first manifest lacked Windows and Linux, so the desktop app on those systems could not update until it was replaced
+- The window no longer scrolls past the app into an empty area below the status bar. Hidden table header labels on long pages made the page taller than the window
 
 ## 0.9.0
 
