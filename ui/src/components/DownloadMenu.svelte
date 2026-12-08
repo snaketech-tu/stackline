@@ -31,7 +31,7 @@
     const path = `/c/${encodeURIComponent(app.activeId)}/logs/export`
     try {
       if (app.meta?.desktop) {
-        const r = await api<{ path: string; entries: number }>(`${path}?${query({ ...p, format, save: 'true' })}`)
+        const r = await api<{ path: string; entries: number }>(`${path}?${query({ ...p, format })}`, { method: 'POST' })
         app.notify(`Saved ${r.entries.toLocaleString()} entries to ${r.path}`)
       } else {
         const res = await apiFetch(`${path}?${query({ ...p, format })}`)

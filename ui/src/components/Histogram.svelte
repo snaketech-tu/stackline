@@ -159,8 +159,8 @@
       {#each evs.slice(-4) as e, i (i)}
         <div class="ev"><span style:color={eventColor(e)}>{clock(e.ts)} {eventWho(e)}</span><span>{eventLabel(e)}</span></div>
       {/each}
-      {#if evs.length > 4}<span class="muted" style="font-size:11px">and {evs.length - 4} more</span>{/if}
-      {#if onrange}<span class="muted" style="font-size:11px;margin-top:4px">Drag to zoom</span>{/if}
+      {#if evs.length > 4}<span class="muted" style="font-size:var(--fs-xs)">and {evs.length - 4} more</span>{/if}
+      {#if onrange}<span class="muted" style="font-size:var(--fs-xs);margin-top:4px">Drag to zoom</span>{/if}
     </div>
   {/if}
 </div>

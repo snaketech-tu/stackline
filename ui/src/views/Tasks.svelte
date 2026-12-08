@@ -68,7 +68,7 @@
     <td class="mono"><b>{r.name}</b></td>
     <td class="muted">{r.s.stack}</td>
     <td class="mono muted">{r.t.node}</td>
-    <td><span class="pill {r.pill[0]}">{r.pill[1]}</span>{#if r.t.health && r.t.health !== 'unhealthy' && r.t.state === 'running'} <span class="muted" style="font-size:11.5px">{r.t.health}</span>{/if}</td>
+    <td><span class="pill {r.pill[0]}">{r.pill[1]}</span>{#if r.t.health && r.t.health !== 'unhealthy' && r.t.state === 'running'} <span class="muted" style="font-size:var(--fs-xs)">{r.t.health}</span>{/if}</td>
     <td class="num mono" style:color={r.t.exitCode ? 'var(--err)' : 'var(--muted)'}>{r.t.exitCode ?? '–'}</td>
     <td class="num mono" style:color={r.t.failures ? 'var(--warn)' : 'var(--muted)'}>{r.t.failures}</td>
     <td class="num hide-sm mono">{pct(r.t.cpuPercent, 1)}</td>

@@ -41,6 +41,7 @@ export const ICON: Record<string, string> = {
   maximize: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   minimize: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   sideBySide: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   stacked: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
 }

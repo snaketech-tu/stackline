@@ -121,6 +121,51 @@ async fn only_answers_on_its_own_address() {
 }
 
 #[tokio::test]
+async fn pages_from_other_ports_cannot_change_anything() {
+    let app = app();
+    let from = |origin: &str, site: &str| {
+        let mut r = req("POST", "/api/store/clear", None);
+        r.headers_mut().insert(header::ORIGIN, origin.parse().unwrap());
+        r.headers_mut().insert("sec-fetch-site", site.parse().unwrap());
+        r
+    };
+    // The browser sends the session cookie to every port of this computer.
+    let (status, body) = send(&app, from("http://127.0.0.1:3000", "same-site")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = send(&app, from("http://evil.example", "cross-site")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Stackline's own page.
+    let (status, body) = send(&app, from(&format!("http://{HOST}"), "same-origin")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+#[tokio::test]
+async fn every_response_carries_the_security_headers() {
+    let app = app();
+    for r in [req("GET", "/api/meta", None), req("GET", "/", None), Request::builder().uri("/api/meta").body(Body::empty()).unwrap()] {
+        let res = app.router.clone().oneshot(r).await.unwrap();
+        let h = res.headers();
+        let csp = h.get("content-security-policy").expect("a CSP").to_str().unwrap();
+        assert!(csp.contains("frame-ancestors 'none'") && csp.contains("script-src 'self'"), "{csp}");
+        assert_eq!(h["x-frame-options"], "DENY");
+        assert_eq!(h["x-content-type-options"], "nosniff");
+    }
+}
+
+#[tokio::test]
+async fn saving_an_export_needs_a_post() {
+    let app = app();
+    let path = "/api/c/none/logs/export?from=0&to=1";
+    // A GET only streams the file back; it never writes one.
+    let res = app.router.clone().oneshot(req("GET", &format!("{path}&save=true"), None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let (status, _) = send(&app, req("POST", path, None)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the route exists and checks the connection");
+    let (status, _) = send(&app, req("PUT", path, None)).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn listening_on_the_network_answers_ip_addresses_but_no_names() {
     let at = |app: &App, host: &str| {
         let r = Request::builder()
@@ -168,6 +213,14 @@ async fn settings_are_checked_before_they_are_saved() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["error"].as_str().unwrap().contains("1 to 90"), "{body}");
 
+    for mb in [99, 2 * 1024 * 1024] {
+        let mut big = s.clone();
+        big["retentionDays"] = json!(14);
+        big["maxStoreMb"] = json!(mb);
+        let (status, body) = send(&app, req("PUT", "/api/settings", Some(big))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{mb} MB: {body}");
+    }
+
     s["retentionDays"] = json!(14);
     s["theme"] = json!("dark");
     let (status, body) = send(&app, req("PUT", "/api/settings", Some(s))).await;
@@ -203,6 +256,23 @@ async fn deleting_a_connection_forgets_its_pins_and_its_collect_choice() {
     let (status, body) =
         send(&app, req("POST", "/api/connections", Some(json!({ "name": "x", "kind": "ssh", "target": "-oProxyCommand=evil" })))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn the_state_of_every_opened_connection_is_listed() {
+    let app = app();
+    for (name, port) in [("One", 9), ("Two", 10)] {
+        let input = json!({ "name": name, "kind": "local", "endpoint": format!("tcp://127.0.0.1:{port}") });
+        let (status, c) = send(&app, req("POST", "/api/connections", Some(input))).await;
+        assert_eq!(status, StatusCode::OK, "{c}");
+    }
+    let (status, states) = send(&app, req("GET", "/api/connections/states", None)).await;
+    assert_eq!(status, StatusCode::OK, "{states}");
+    for id in ["one", "two"] {
+        let s = &states[id]["status"];
+        assert!(matches!(s.as_str(), Some("connecting" | "connected" | "error")), "{id}: {states}");
+    }
+    app.state.manager.shutdown();
 }
 
 #[tokio::test]
@@ -243,4 +313,56 @@ async fn a_connection_is_read_only_until_switched_and_again_on_another_host() {
     app.state.manager.update_config(|c| drop(c.writable.insert("prod-eu".into(), "engine:A".into()))).unwrap();
     send(&app, req("DELETE", "/api/connections/prod-eu", None)).await;
     assert!(app.state.manager.config().writable.is_empty());
+}
+
+/// Connection settings end up as arguments to ssh or as a Docker address, so anything
+/// that could pass for an option or reach another program is refused at every way in:
+/// creating, editing and testing a connection. None of them may reach the config.
+#[tokio::test]
+async fn connection_settings_that_could_run_commands_are_refused_everywhere() {
+    let app = app();
+    let ok = json!({ "name": "Prod EU", "kind": "ssh", "target": "deploy@203.0.113.10", "socket": "/var/run/docker.sock" });
+    let (status, c) = send(&app, req("POST", "/api/connections", Some(ok))).await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let saved = app.state.manager.config().connections;
+
+    let ssh = |extra: Value| {
+        let mut v = json!({ "name": "x", "kind": "ssh", "target": "deploy@203.0.113.10", "socket": "/var/run/docker.sock" });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let attacks = [
+        ("target", ssh(json!({ "target": "-oProxyCommand=calc.exe" }))),
+        ("target", ssh(json!({ "target": " -oProxyCommand=calc.exe" }))),
+        ("target", ssh(json!({ "target": "host;calc.exe" }))),
+        ("target", ssh(json!({ "target": "host$(id)" }))),
+        ("target", ssh(json!({ "target": "host\nProxyCommand calc" }))),
+        ("target", ssh(json!({ "target": "" }))),
+        ("jump", ssh(json!({ "jump": "-oProxyCommand=calc.exe" }))),
+        ("jump", ssh(json!({ "jump": "bastion,-oProxyCommand=calc" }))),
+        ("identity", ssh(json!({ "identity": "-oProxyCommand=calc.exe" }))),
+        ("identity", ssh(json!({ "identity": "key\u{0}file" }))),
+        ("port", ssh(json!({ "port": 0 }))),
+        ("socket", ssh(json!({ "socket": "/run/docker.sock'; rm -rf / '" }))),
+        ("socket", ssh(json!({ "socket": "docker.sock" }))),
+        ("socket", ssh(json!({ "socket": "/run/docker.sock\nid" }))),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "ssh://host" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "tcp://" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "unix://relative.sock" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "tcp://host:2375\r\nX: y" })),
+    ];
+    for (field, input) in attacks {
+        for (method, path) in [("POST", "/api/connections"), ("PUT", "/api/connections/prod-eu"), ("POST", "/api/connections/test")] {
+            let (status, body) = send(&app, req(method, path, Some(input.clone()))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path} accepted bad {field}: {input} -> {body}");
+            assert!(body["error"].is_string(), "{body}");
+        }
+    }
+    assert_eq!(app.state.manager.config().connections, saved, "a refused change reached the config");
+
+    // A kind this build does not know is refused by the type, not trusted.
+    let unknown = json!({ "name": "x", "kind": "tailscale", "target": "host" });
+    let (status, _) = send(&app, req("POST", "/api/connections", Some(unknown))).await;
+    assert!(status.is_client_error(), "{status}");
+    assert_eq!(app.state.manager.config().connections, saved);
 }

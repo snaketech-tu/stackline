@@ -1,7 +1,6 @@
 // A small Markdown renderer for release notes. Everything is escaped first,
 // so only the markup produced here reaches the page.
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+import { escapeHtml as esc } from './format'
 
 function inline(s: string): string {
   const codes: string[] = []

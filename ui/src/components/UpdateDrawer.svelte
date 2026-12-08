@@ -5,7 +5,7 @@
   import Drawer from './Drawer.svelte'
   import Icon from './Icon.svelte'
 
-  let u = $derived(app.update)
+  let u = $derived(app.updates.state)
   let latest = $derived(u?.releases[0])
   let busy = $derived(!!u && ['downloading', 'installing', 'restarting'].includes(u.phase))
   let starting = $state(false)
@@ -14,7 +14,7 @@
   async function install() {
     starting = true
     try {
-      await app.installUpdate()
+      await app.updates.install()
     } catch (e) {
       app.notify(app.describe(e), 'err')
     } finally {
@@ -24,14 +24,14 @@
 
   async function check() {
     try {
-      await app.checkUpdate()
+      await app.updates.check()
     } catch (e) {
       app.notify(app.describe(e), 'err')
     }
   }
 
   function later() {
-    app.dismissUpdate()
+    app.updates.dismiss()
     app.drawer = null
   }
 
@@ -63,21 +63,21 @@
 
       {#if u.phase === 'downloading'}
         <div class="progress"><i style:width="{pct ?? 0}%"></i></div>
-        <span class="muted mono" style="font-size:12px">Downloading {bytes(u.received)}{#if u.total}{' '}of {bytes(u.total)}{/if}…</span>
+        <span class="muted mono" style="font-size:var(--fs-xs)">Downloading {bytes(u.received)}{#if u.total}{' '}of {bytes(u.total)}{/if}…</span>
       {:else if u.phase === 'installing'}
         <div class="progress indet"><i></i></div>
-        <span class="muted" style="font-size:12.5px">Checking the signature and installing…</span>
+        <span class="muted" style="font-size:var(--fs-sm)">Checking the signature and installing…</span>
       {:else if u.phase === 'restarting'}
         <div class="progress indet"><i></i></div>
-        <span class="muted" style="font-size:12.5px">Restarting Stackline. This page reloads by itself in a moment.</span>
+        <span class="muted" style="font-size:var(--fs-sm)">Restarting Stackline. This page reloads by itself in a moment.</span>
       {:else if u.canInstall}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn pri" onclick={install} disabled={starting}><Icon name="download" size={14} />Update and restart</button>
           <button class="btn ghost" onclick={later}>Later</button>
         </div>
-        <span class="muted" style="font-size:12px">Downloads the new version, checks its signature, installs it and restarts Stackline. Your connections, pins and stored logs are kept.</span>
+        <span class="muted" style="font-size:var(--fs-xs)">Downloads the new version, checks its signature, installs it and restarts Stackline. Your connections, pins and stored logs are kept.</span>
       {:else}
-        <span style="font-size:13px">{u.installHint}</span>
+        <span style="font-size:var(--fs-sm)">{u.installHint}</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn pri" onclick={() => app.open(latest!.url)}><Icon name="external" size={14} />Open the download page</button>
           <button class="btn ghost" onclick={later}>Later</button>
@@ -92,7 +92,7 @@
       <div class="notes" onclick={openLink}>
         {#each u.releases as r (r.version)}
           <div class="rel">
-            <h4>{r.version}{#if r.name && r.name !== `v${r.version}` && r.name !== r.version}<span class="muted" style="font-weight:500;font-size:13px">{r.name}</span>{/if}<span class="spacer"></span><span class="muted" style="font-weight:400;font-size:12px">{date(r.publishedAt)}</span></h4>
+            <h4>{r.version}{#if r.name && r.name !== `v${r.version}` && r.name !== r.version}<span class="muted" style="font-weight:500;font-size:var(--fs-sm)">{r.name}</span>{/if}<span class="spacer"></span><span class="muted" style="font-weight:400;font-size:var(--fs-xs)">{date(r.publishedAt)}</span></h4>
             <div class="md">
               {#if r.notes.trim()}{@html markdown(r.notes)}{:else}<p class="muted">No notes for this release.</p>{/if}
             </div>

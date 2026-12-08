@@ -21,3 +21,9 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "process", "time", "sync", "io-util", "fs"] }
 tracing = "0.1.44"
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+
+[dev-dependencies]
+hyper = { version = "1.12.0", features = ["client", "http1", "server"] }

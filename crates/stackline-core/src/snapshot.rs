@@ -44,9 +44,13 @@ pub fn engine_name(version: &Value) -> String {
 }
 
 pub async fn fetch(client: &DockerClient, opts: &Options<'_>) -> Result<Snapshot> {
-    let info: Value = client.get_json("/info").await?;
-    let version: Value = client.get_json("/version").await.unwrap_or(Value::Null);
-    let mut containers: Vec<Value> = client.get_json("/containers/json?all=1").await?;
+    // Independent reads go out together: over SSH each one waits a round trip.
+    let (info, version, containers) = tokio::join!(
+        client.get_json::<Value>("/info"),
+        client.get_json::<Value>("/version"),
+        client.get_json::<Vec<Value>>("/containers/json?all=1"),
+    );
+    let (info, version, mut containers) = (info?, version.unwrap_or(Value::Null), containers?);
     mark_oom_kills(client, &mut containers, opts.oom).await;
 
     let mut warnings = Vec::new();
@@ -85,9 +89,11 @@ pub async fn fetch(client: &DockerClient, opts: &Options<'_>) -> Result<Snapshot
     }
 
     if mode == Mode::Swarm {
-        let raw_nodes: Vec<Value> = client.get_json("/nodes").await?;
-        let services: Vec<Value> = client.get_json("/services?status=true").await?;
-        let tasks: Vec<Value> = client.get_json("/tasks").await?;
+        let (raw_nodes, services, tasks) = tokio::try_join!(
+            client.get_json::<Vec<Value>>("/nodes"),
+            client.get_json::<Vec<Value>>("/services?status=true"),
+            client.get_json::<Vec<Value>>("/tasks"),
+        )?;
         nodes = raw_nodes.iter().map(|n| map_node(n, &local_node_id)).collect();
         let hostnames: HashMap<String, String> = nodes.iter().map(|n| (n.id.clone(), n.hostname.clone())).collect();
         stacks = map_swarm(&services, &tasks, &hostnames);

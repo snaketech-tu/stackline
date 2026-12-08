@@ -2,14 +2,17 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::io::{AsyncRead, AsyncWrite};
+
+use super::process::{ChildStream, ProcessGroup, StderrTail};
 
 /// A bidirectional byte stream to the Docker Engine API.
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Endpoint {
     /// Unix domain socket, e.g. `/var/run/docker.sock`.
     Unix(PathBuf),
@@ -17,6 +20,64 @@ pub enum Endpoint {
     NamedPipe(String),
     /// Plain TCP, `host:port`. Used for the local end of an SSH tunnel.
     Tcp(String),
+    /// The stdin and stdout of a command, one process per connection, such
+    /// as `ssh host docker system dial-stdio`. Nothing listens locally.
+    Command(Arc<CommandEndpoint>),
+}
+
+/// A command whose stdin and stdout speak the Docker API.
+pub struct CommandEndpoint {
+    pub program: String,
+    pub args: Vec<String>,
+    /// Shown in place of the command line, e.g. `ssh deploy@host`.
+    pub label: String,
+    processes: ProcessGroup,
+    stderr: StderrTail,
+}
+
+impl CommandEndpoint {
+    pub fn new(program: impl Into<String>, args: Vec<String>, label: impl Into<String>) -> Arc<CommandEndpoint> {
+        Arc::new(CommandEndpoint {
+            program: program.into(),
+            args,
+            label: label.into(),
+            processes: ProcessGroup::default(),
+            stderr: StderrTail::default(),
+        })
+    }
+
+    fn connect(&self) -> io::Result<ChildStream> {
+        let mut cmd = tokio::process::Command::new(&self.program);
+        cmd.args(&self.args);
+        ChildStream::spawn(cmd, &self.processes, &self.stderr)
+    }
+
+    /// Stops every process started for this endpoint.
+    pub fn kill_all(&self) {
+        self.processes.kill_all();
+    }
+
+    /// How many processes of this endpoint run now.
+    pub fn processes(&self) -> usize {
+        self.processes.alive()
+    }
+
+    /// What the processes printed on stderr.
+    pub fn stderr(&self) -> &StderrTail {
+        &self.stderr
+    }
+}
+
+impl std::fmt::Debug for CommandEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandEndpoint").field("program", &self.program).field("args", &self.args).finish()
+    }
+}
+
+impl PartialEq for CommandEndpoint {
+    fn eq(&self, other: &Self) -> bool {
+        self.program == other.program && self.args == other.args
+    }
 }
 
 impl Endpoint {
@@ -89,11 +150,13 @@ impl Endpoint {
             Endpoint::Unix(p) => format!("unix://{}", p.display()),
             Endpoint::NamedPipe(p) => format!("npipe://{}", p.replace('\\', "/")),
             Endpoint::Tcp(a) => format!("tcp://{a}"),
+            Endpoint::Command(c) => c.label.clone(),
         }
     }
 
     pub async fn connect(&self) -> io::Result<Box<dyn Stream>> {
         match self {
+            Endpoint::Command(c) => Ok(Box::new(c.connect()?)),
             Endpoint::Tcp(addr) => {
                 let s = tokio::net::TcpStream::connect(addr).await?;
                 s.set_nodelay(true)?;

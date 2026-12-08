@@ -24,14 +24,15 @@
   import HelpOverlay from './components/HelpOverlay.svelte'
   import Dock from './components/Dock.svelte'
   import ConfirmChange from './components/ConfirmChange.svelte'
+  import Unreachable from './components/Unreachable.svelte'
 
   onMount(() => {
     app.init()
   })
 
   let title = $derived(VIEWS.find(([v]) => v === app.view)?.[1] ?? '')
-  let latest = $derived(app.update?.releases[0])
-  let showUpdate = $derived(app.updateAvailable && !!latest && (app.dismissed !== latest.version || app.update?.phase !== 'available'))
+  let latest = $derived(app.updates.state?.releases[0])
+  let showUpdate = $derived(app.updates.available && !!latest && (app.updates.dismissed !== latest.version || app.updates.state?.phase !== 'available'))
   let isList = $derived(LIST_VIEWS.includes(app.view))
   let needsConn = $derived(app.view !== 'connections' && app.view !== 'prefs')
   let docked = $derived(needsConn && !!app.snap && (app.drawer?.kind === 'service' || app.drawer?.kind === 'node'))
@@ -84,7 +85,7 @@
       return
     }
     const tag = (document.activeElement as HTMLElement | null)?.tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || app.palette || app.help || e.ctrlKey || e.metaKey || e.altKey) return
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || app.palette || app.help || e.ctrlKey || e.metaKey || e.altKey || !app.keyAllowed(e)) return
     if (app.awaitingGo() && GO[e.key]) {
       app.goAt = 0
       app.drawer = null
@@ -134,7 +135,7 @@
       {#if showUpdate && latest}
         <button class="ctl update-pill" onclick={() => (app.drawer = { kind: 'update' })}>
           <Icon name="sparkle" size={14} />
-          {#if app.update?.phase === 'downloading' || app.update?.phase === 'installing'}Updating…{:else if app.update?.phase === 'restarting'}Restarting…{:else}Update to {latest.version}{/if}
+          {#if app.updates.state?.phase === 'downloading' || app.updates.state?.phase === 'installing'}Updating…{:else if app.updates.state?.phase === 'restarting'}Restarting…{:else}Update to {latest.version}{/if}
         </button>
       {/if}
       <button class="ctl cmdk" onclick={() => app.openPalette()} aria-label="Search or run a command">
@@ -157,7 +158,7 @@
         <main class="view" class:list={isList} bind:this={viewEl}>
           {#if app.meta?.configWarning && !configSeen}
             <div class="warn-banner host-banner" role="alert">
-              <span><b>Your settings were reset.</b><br /><span class="muted" style="font-size:12.5px">{app.meta.configWarning}</span></span>
+              <span><b>Your settings were reset.</b><br /><span class="muted" style="font-size:var(--fs-sm)">{app.meta.configWarning}</span></span>
               <span class="spacer"></span>
               <button class="btn sm" onclick={() => (configSeen = true)}>OK</button>
             </div>
@@ -171,8 +172,7 @@
             <div class="phead"><nav class="crumbs" aria-label="Where you are"><span>Stackline</span><Icon name="chev" size={12} /><span>{title}</span></nav><div class="ptitle"><h2>{title}</h2></div></div>
             <Prefs />
           {:else if app.conn?.status === 'error' && !app.snap}
-            <div class="err-banner"><b>Cannot reach {app.active?.name ?? 'this connection'}.</b><span>{app.conn.error}</span></div>
-            <div class="status-line"><span class="spinner"></span>Retrying every few seconds. Check the connection under <a href="#connections">Connections</a>.</div>
+            <Unreachable error={app.conn.error ?? 'No answer.'} />
           {:else if !app.snap}
             <div class="center-empty"><span class="spinner"></span>Connecting to {app.active?.name ?? '…'}</div>
           {:else}
@@ -181,7 +181,7 @@
             {/if}
             {#if app.conn?.otherHost}
               <div class="warn-banner host-banner" role="alert">
-                <span><b>{app.active?.name ?? 'This connection'} now reaches another server.</b><br /><span class="muted" style="font-size:12.5px">The stored logs come from the server it reached before. No logs are collected until you choose what happens to them.</span></span>
+                <span><b>{app.active?.name ?? 'This connection'} now reaches another server.</b><br /><span class="muted" style="font-size:var(--fs-sm)">The stored logs come from the server it reached before. No logs are collected until you choose what happens to them.</span></span>
                 <span class="spacer"></span>
                 <button class="btn sm" onclick={() => app.acceptHost(true)}>Keep the old logs</button>
                 <button class="btn sm danger" onclick={() => app.acceptHost(false)}>Delete the old logs</button>

@@ -2,6 +2,7 @@
   import { app } from '../lib/state.svelte'
   import { del, post } from '../lib/api'
   import type { Connection, TestStep } from '../lib/types'
+  import { badgeOf, providerOf, targetOf, viaOf } from '../lib/providers'
   import ConnectionForm from '../components/ConnectionForm.svelte'
   import Icon from '../components/Icon.svelte'
   import TestSteps from '../components/TestSteps.svelte'
@@ -10,13 +11,20 @@
   let confirmDelete = $state<string | null>(null)
   let tests = $state<Record<string, TestStep[] | 'running'>>({})
 
-  function targetOf(c: Connection) {
-    if (c.kind === 'local') return c.endpoint || 'Default Docker socket'
-    return `${c.target}${c.port ? ':' + c.port : ''}`
-  }
+
+  /** The status dot: green when connected, red on an error, grey while connecting or not opened. */
   function dot(c: Connection) {
-    if (c.id !== app.activeId) return 'off'
-    return app.conn?.status === 'connected' ? '' : app.conn?.status === 'error' ? 'err' : 'off'
+    const s = app.stateOf(c.id)?.status
+    return s === 'connected' ? '' : s === 'error' ? 'err' : 'off'
+  }
+  function status(c: Connection): string {
+    const s = app.stateOf(c.id)
+    if (!s) return 'Not opened: log collection is off at start'
+    return s.status === 'connected' ? 'Connected' : s.status === 'error' ? (s.error ?? 'Error') : 'Connecting…'
+  }
+  function latency(c: Connection): string {
+    const ms = app.stateOf(c.id)?.latencyMs
+    return app.stateOf(c.id)?.status === 'connected' && ms != null ? `${ms} ms` : '–'
   }
   async function test(c: Connection) {
     const { id: _, ...input } = c
@@ -51,11 +59,12 @@
       <tbody>
         {#each app.connections as c (c.id)}
           {@const active = c.id === app.activeId}
+          {@const warning = app.stateOf(c.id)?.warning}
           <tr class="click" onclick={() => open(c)} title="Open {c.name}">
-            <td><span style="display:inline-flex;gap:10px;align-items:center"><span class="dot {dot(c)}"></span><b>{c.name}</b>{#if active}<span class="pill ok">active</span>{/if}</span></td>
-            <td class="mono">{targetOf(c)}{#if c.kind === 'ssh' && c.jump}<span class="muted"> via {c.jump}</span>{/if}</td>
-            <td class="hide-sm"><span class="pill {c.kind === 'ssh' ? 'acc' : ''}">{c.kind === 'ssh' ? 'SSH' : 'Local'}</span></td>
-            <td class="hide-sm mono muted">{active && app.conn?.latencyMs != null ? `${app.conn.latencyMs} ms` : '–'}</td>
+            <td><span style="display:inline-flex;gap:10px;align-items:center"><span class="dot {dot(c)}" role="img" aria-label={status(c)} title={status(c)}></span><b>{c.name}</b>{#if active}<span class="pill ok">active</span>{/if}{#if warning}<span class="pill warn" title={warning}>local port</span>{/if}</span></td>
+            <td class="mono">{targetOf(c)}{#if viaOf(c)}<span class="muted"> via {viaOf(c)}</span>{/if}</td>
+            <td class="hide-sm"><span class="pill {providerOf(c).onThisComputer ? '' : 'acc'}">{badgeOf(c)}</span></td>
+            <td class="hide-sm mono muted">{latency(c)}</td>
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <td class="actcell" onclick={(e) => e.stopPropagation()}>
               {#if confirmDelete === c.id}

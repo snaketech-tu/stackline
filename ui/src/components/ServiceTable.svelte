@@ -48,7 +48,7 @@
                 <button class="tg" aria-expanded={!isClosed} onclick={() => toggle(g.name)}><Icon name="chevD" size={14} />{g.name}</button>
                 <span class="kind">{g.kind}</span>
                 <span class="pill {state.cls}">{state.label}</span>{#if state.stopped}<span class="muted stopped">{state.stopped} stopped</span>{/if}
-                <span class="muted hide-sm" style="font-size:12.5px">{g.services.length === g.total ? plural(g.total, 'service') : `${g.services.length} of ${g.total} services`}</span>
+                <span class="muted hide-sm" style="font-size:var(--fs-sm)">{g.services.length === g.total ? plural(g.total, 'service') : `${g.services.length} of ${g.total} services`}</span>
                 <span class="spacer"></span>
                 {#if collectCol}<span class="toggle" title="Collect the logs of every service in {g.name}"><span class="hide-sm">Whole stack</span><CollectSwitch names={g.services.map((s) => s.fullName)} label={g.name} /></span>{/if}
                 <button class="btn ghost sm" title="Stack logs for {g.name}" aria-label="Stack logs for {g.name}" onclick={() => app.showLogs([`stack:${g.name}`])}><Icon name="logs" size={14} /><span class="hide-sm">Stack logs</span></button>

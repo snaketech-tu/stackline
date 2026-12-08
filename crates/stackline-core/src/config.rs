@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::docker::ssh::SshTarget;
+use crate::provider::ProviderConfig;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,19 +52,9 @@ impl Collect {
 pub struct ConnectionConfig {
     pub id: String,
     pub name: String,
+    /// How Docker is reached, stored as `kind` and that provider's fields.
     #[serde(flatten)]
-    pub kind: ConnectionKind,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum ConnectionKind {
-    /// This computer. `endpoint` overrides the default socket, e.g. `unix:///run/user/1000/docker.sock`.
-    Local {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        endpoint: Option<String>,
-    },
-    Ssh(SshTarget),
+    pub provider: ProviderConfig,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -116,11 +106,7 @@ impl Default for Settings {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            connections: vec![ConnectionConfig {
-                id: "local".into(),
-                name: "This computer".into(),
-                kind: ConnectionKind::Local { endpoint: None },
-            }],
+            connections: vec![ConnectionConfig { id: "local".into(), name: "This computer".into(), provider: ProviderConfig::default() }],
             settings: Settings::default(),
             pins: BTreeMap::new(),
             collect: BTreeMap::new(),
@@ -263,8 +249,8 @@ mod tests {
     fn round_trips_connections() {
         let json = r#"{"connections":[{"id":"prod","name":"prod","kind":"ssh","target":"deploy@203.0.113.10"},{"id":"local","name":"This computer","kind":"local"}]}"#;
         let c: AppConfig = serde_json::from_str(json).unwrap();
-        match &c.connections[0].kind {
-            ConnectionKind::Ssh(t) => {
+        match &c.connections[0].provider {
+            ProviderConfig::Ssh(t) => {
                 assert_eq!(t.target, "deploy@203.0.113.10");
                 assert_eq!(t.socket, "/var/run/docker.sock");
             }

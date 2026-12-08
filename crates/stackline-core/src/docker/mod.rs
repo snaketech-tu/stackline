@@ -1,7 +1,7 @@
 pub mod client;
 pub mod endpoint;
 pub mod frames;
-pub mod ssh;
+pub mod process;
 
 pub use client::DockerClient;
-pub use endpoint::Endpoint;
+pub use endpoint::{CommandEndpoint, Endpoint};

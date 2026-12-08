@@ -5,6 +5,7 @@
   import { fetchLogs } from '../lib/api'
   import { firstLine } from '../lib/format'
   import { parseRange } from '../lib/timeframe'
+  import { badgeOf } from '../lib/providers'
   import type { Group } from '../lib/types'
   import Icon from './Icon.svelte'
 
@@ -61,7 +62,7 @@
         ? { kind: 'Action', label: `Make ${app.active?.name} read-only again`, text: 'read-only readonly lock access', right: '', run: () => app.setWritable(false) }
         : { kind: 'Action', label: `Allow changes on ${app.active?.name}`, text: 'read-only readonly unlock write edit access restart scale', right: '', run: () => app.setWritable(true) })
     for (const c of app.connections) {
-      if (c.id !== app.activeId) out.push({ kind: 'Connect', label: `Switch to ${c.name}`, text: `connection switch ${c.name}`, right: c.kind === 'ssh' ? 'SSH' : 'Local', run: () => app.select(c.id) })
+      if (c.id !== app.activeId) out.push({ kind: 'Connect', label: `Switch to ${c.name}`, text: `connection switch ${c.name}`, right: badgeOf(c), run: () => app.select(c.id) })
     }
     out.push({ kind: 'Action', label: 'Show errors of the last hour', text: 'errors only last hour', right: '', run: () => { app.showLogs([], ['ERROR']); app.logs.setPreset('1h') } })
     out.push({ kind: 'Action', label: 'Add a connection', text: 'add connection server ssh', right: '', run: () => { app.go('connections'); app.drawer = { kind: 'connection', id: null } } })

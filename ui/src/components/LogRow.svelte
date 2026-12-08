@@ -1,5 +1,7 @@
 <script lang="ts">
-  // One entry of a log stream. Click expands it; the hover actions work without expanding.
+  // One entry of a log stream. A click anywhere on the row expands it; for the
+  // keyboard and screen readers the time is the button that does it, so the
+  // row holds buttons side by side instead of a button inside a button.
   import { app } from '../lib/state.svelte'
   import { firstLine, hms, marks, tidy } from '../lib/format'
   import type { Entry } from '../lib/types'
@@ -31,21 +33,17 @@
   let hot = $state(false)
 
   function key(ev: KeyboardEvent) {
-    if (ev.target !== ev.currentTarget) return
-    if (ev.key === 'Enter' || ev.key === ' ') {
-      ev.preventDefault()
-      ontoggle()
-    } else if (ev.key === 'c') {
-      app.copy(e.text)
-    }
+    if (ev.key === 'c' && app.keyAllowed(ev)) app.copy(e.text)
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="row {e.level}" class:open tabindex="0" role="button" aria-expanded={open}
-  onclick={(ev) => { if (!(ev.target as HTMLElement).closest('button,.detail')) ontoggle() }} onkeydown={key}
+<!-- The row's click is a larger target for the pointer; the time button is the same action for the keyboard. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="row {e.level}" class:open
+  onclick={(ev) => { if (!(ev.target as HTMLElement).closest('button,.detail')) ontoggle() }}
   onpointerenter={() => (hot = true)} onfocusin={() => (hot = true)}>
-  <span class="ts">{hms(e.ts / 1000).slice(0, 12)}</span>
+  <button class="ts toggle" aria-expanded={open} onclick={ontoggle} onkeydown={key}
+    aria-label="{e.level} at {hms(e.ts / 1000).slice(0, 8)}{service ? ` from ${e.service}` : ''}: {open ? 'collapse' : 'expand'}">{hms(e.ts / 1000).slice(0, 12)}</button>
   <span class="lvl {e.level}">{e.level}</span>
   {#if service}
     <button class="svc" title="Show only {e.service}" onclick={() => onservice?.()}>{e.service}<span class="muted">.{e.replica}</span></button>
@@ -60,7 +58,7 @@
     <div class="detail">
       <pre class="trace" class:plain={e.level !== 'ERROR'}>{#each visible as l, i (i)}{#if i === 0}<b>{#each marks(l, terms) as m, j (j)}{#if m.m}<mark>{m.t}</mark>{:else}{m.t}{/if}{/each}</b>{:else}{'\n'}<span class="fr">{#each marks(l, terms) as m, j (j)}{#if m.m}<mark>{m.t}</mark>{:else}{m.t}{/if}{/each}</span>{/if}{/each}</pre>
       {#if lines.length > visible.length}<button class="btn ghost sm" onclick={() => (all = true)}>Show all {lines.length.toLocaleString()} lines</button>{/if}
-      {#if e.raw}<details><summary class="muted" style="cursor:pointer;font-size:12px;font-family:var(--sans)">Original JSON line</summary><pre class="trace raw plain">{e.raw}</pre></details>{/if}
+      {#if e.raw}<details><summary class="muted" style="cursor:pointer;font-size:var(--fs-xs);font-family:var(--sans)">Original JSON line</summary><pre class="trace raw plain">{e.raw}</pre></details>{/if}
       <div class="kvl">
         <span>replica <b>{e.replica}</b></span><span>node <b>{e.node}</b></span><span>container <b>{short(e.source)}</b></span>
         <span>stream <b>{e.stream}</b></span><span>time <b>{new Date(e.ts / 1000).toISOString()}</b></span>

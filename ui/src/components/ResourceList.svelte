@@ -85,9 +85,11 @@
   let cur = $derived(list.cursor ? shown.find((r) => key(r) === list.cursor) : undefined)
   let barActs = $derived(actions.filter((a) => !a.hidden))
 
-  // A cursor the filter or tab no longer shows is dropped, so nothing acts on a row out of sight.
+  // The cursor always sits on a row in sight: the first one until someone moves it,
+  // and the first one again when the filter or tab hides the row it was on.
   $effect(() => {
-    if (list.cursor && !shown.some((r) => key(r) === list.cursor)) list.cursor = null
+    if (list.cursor && shown.some((r) => key(r) === list.cursor)) return
+    list.cursor = shown.length ? key(shown[0]) : null
   })
 
   async function reveal() {
@@ -115,7 +117,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (app.palette || app.help || app.ask || e.ctrlKey || e.metaKey || e.altKey || app.awaitingGo()) return
+    if (app.palette || app.help || app.ask || e.ctrlKey || e.metaKey || e.altKey || app.awaitingGo() || !app.keyAllowed(e)) return
     const el = document.activeElement as HTMLElement | null
     const tag = el?.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -185,7 +187,7 @@
     <label class="search">
       <Icon name="search" size={14} />
       <input bind:this={filterEl} bind:value={list.q} onkeydown={filterKey} placeholder="Filter by name, image, stack or node" autocomplete="off" spellcheck="false" aria-label="Filter {noun[1]}" />
-      {#if list.q}<button class="ib" style="width:22px;height:22px" onclick={() => (list.q = '')} aria-label="Clear filter"><Icon name="x" size={12} /></button>{:else}<kbd>/</kbd>{/if}
+      {#if list.q}<button class="ib xs hit" onclick={() => (list.q = '')} aria-label="Clear filter"><Icon name="x" size={12} /></button>{:else}<kbd>/</kbd>{/if}
     </label>
   </div>
   <div class="rl-tabs" role="tablist" aria-label="Show">
@@ -197,7 +199,7 @@
     {#if cur}
       <span class="target mono" title={label(cur)}>{label(cur)}</span>
     {:else}
-      <span class="target none">Pick a row with <kbd>j</kbd> <kbd>k</kbd> or a click</span>
+      <span class="target none">Nothing to act on</span>
     {/if}
     {#if onopen}<button class="btn sm" disabled={!cur} onclick={() => cur && onopen(cur)}>{openLabel}<kbd>↵</kbd></button>{/if}
     {#if oninspect}<button class="btn sm" disabled={!cur} onclick={() => cur && oninspect(cur)}>Inspect<kbd>d</kbd></button>{/if}

@@ -12,14 +12,19 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use stackline_core::config::{Collect, ConnectionConfig, ConnectionKind, Settings, new_id};
+use stackline_core::config::{Collect, ConnectionConfig, Settings, new_id};
 use stackline_core::logs::Level;
+use stackline_core::provider::ProviderConfig;
 use stackline_core::runtime::test_connection;
 use stackline_core::store::{ExportFormat, LogFilter, Page};
 
 use crate::AppState;
 
 type St = State<Arc<AppState>>;
+
+/// Bounds of the log store size, in MB.
+const MIN_STORE_MB: u64 = 100;
+const MAX_STORE_MB: u64 = 1024 * 1024;
 
 pub struct ApiError(StatusCode, String);
 
@@ -48,6 +53,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/meta", get(meta))
         .route("/connections", get(list_connections).post(create_connection))
         .route("/connections/test", post(test))
+        .route("/connections/states", get(connection_states))
         .route("/connections/{id}", put(update_connection).delete(delete_connection))
         .route("/c/{id}/snapshot", get(snapshot))
         .route("/c/{id}/pins", put(put_pins))
@@ -58,7 +64,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/c/{id}/usage", get(usage))
         .route("/c/{id}/usage/clear", post(clear_usage))
         .route("/c/{id}/logs", get(logs))
-        .route("/c/{id}/logs/export", get(export))
+        .route("/c/{id}/logs/export", get(download_export).post(save_export))
         .route("/c/{id}/events", get(events))
         .route("/c/{id}/deploys", get(deploys))
         .route("/c/{id}/errors", get(errors))
@@ -85,6 +91,11 @@ async fn meta(st: St) -> Json<Value> {
     }))
 }
 
+/// How every opened connection is doing, so the list can show more than the active one.
+async fn connection_states(st: St) -> Json<Value> {
+    Json(json!(st.manager.states()))
+}
+
 async fn list_connections(st: St) -> Json<Value> {
     let cfg = st.manager.config();
     Json(json!(cfg.connections))
@@ -94,27 +105,16 @@ async fn list_connections(st: St) -> Json<Value> {
 struct ConnectionInput {
     name: String,
     #[serde(flatten)]
-    kind: ConnectionKind,
+    provider: ProviderConfig,
 }
 
+/// The name is the API's business; everything about reaching Docker is the provider's,
+/// which checks it again when it opens so a hand-edited config gets the same rules.
 fn validate(input: &ConnectionInput) -> Result<(), ApiError> {
     if input.name.trim().is_empty() {
         return Err(bad("Give the connection a name."));
     }
-    if let ConnectionKind::Ssh(t) = &input.kind {
-        if t.target.trim().is_empty() {
-            return Err(bad("Enter a host, user@host or an alias from ~/.ssh/config."));
-        }
-        for v in [Some(&t.target), t.jump.as_ref(), t.identity.as_ref()].into_iter().flatten() {
-            if v.trim_start().starts_with('-') || v.contains(char::is_whitespace) {
-                return Err(bad(format!("\"{v}\" is not a valid host or path.")));
-            }
-        }
-        if !t.socket.starts_with('/') {
-            return Err(bad("The Docker socket path must start with /."));
-        }
-    }
-    Ok(())
+    input.provider.validate().map_err(|e| bad(e.message))
 }
 
 async fn create_connection(st: St, Json(input): Json<ConnectionInput>) -> Result<Json<ConnectionConfig>, ApiError> {
@@ -122,7 +122,7 @@ async fn create_connection(st: St, Json(input): Json<ConnectionInput>) -> Result
     let mut created = None;
     st.manager.update_config(|c| {
         let taken: Vec<String> = c.connections.iter().map(|x| x.id.clone()).collect();
-        let cc = ConnectionConfig { id: new_id(&input.name, &taken), name: input.name.trim().to_string(), kind: input.kind };
+        let cc = ConnectionConfig { id: new_id(&input.name, &taken), name: input.name.trim().to_string(), provider: input.provider };
         c.connections.push(cc.clone());
         created = Some(cc);
     })?;
@@ -137,10 +137,10 @@ async fn update_connection(st: St, Path(id): Path<String>, Json(input): Json<Con
         if let Some(cc) = c.connections.iter_mut().find(|x| x.id == id) {
             cc.name = input.name.trim().to_string();
             // Another host is not the one someone allowed changes on: it starts read-only.
-            if cc.kind != input.kind {
+            if cc.provider != input.provider {
                 c.writable.remove(&id);
             }
-            cc.kind = input.kind;
+            cc.provider = input.provider;
             updated = Some(cc.clone());
         }
     })?;
@@ -163,7 +163,7 @@ async fn delete_connection(st: St, Path(id): Path<String>) -> Result<StatusCode,
 
 async fn test(Json(input): Json<ConnectionInput>) -> Result<Json<Value>, ApiError> {
     validate(&input)?;
-    let cfg = ConnectionConfig { id: "test".into(), name: input.name, kind: input.kind };
+    let cfg = ConnectionConfig { id: "test".into(), name: input.name, provider: input.provider };
     Ok(Json(json!(test_connection(&cfg).await)))
 }
 
@@ -329,7 +329,6 @@ struct LogParams {
     /// The range ends now; see [`LogFilter::open_end`].
     open: Option<bool>,
     format: Option<String>,
-    save: Option<bool>,
 }
 
 impl LogParams {
@@ -505,53 +504,67 @@ async fn test_alert(st: St) -> Json<Value> {
     Json(json!({ "native": native }))
 }
 
-async fn export(st: St, Path(id): Path<String>, Query(p): Query<LogParams>) -> Result<Response, ApiError> {
-    st.manager.runtime(&id).ok_or_else(not_found)?;
-    let (format, ext, mime) = match p.format.as_deref().unwrap_or("log") {
-        "jsonl" => (ExportFormat::Jsonl, "jsonl", "application/x-ndjson"),
-        "csv" => (ExportFormat::Csv, "csv", "text/csv"),
-        _ => (ExportFormat::Log, "log", "text/plain"),
-    };
-    let name = format!("stackline-{id}-{}.{ext}", chrono::Local::now().format("%Y%m%d-%H%M"));
-    let f = p.filter();
-    let store = st.manager.store.clone();
-    if p.save.unwrap_or(false) {
-        let dir = dirs_downloads();
-        let path = dir.join(&name);
-        let path2 = path.clone();
-        let n = tokio::task::spawn_blocking(move || -> anyhow::Result<u64> {
-            std::fs::create_dir_all(&dir)?;
-            let mut file = std::io::BufWriter::new(std::fs::File::create(&path2)?);
-            store.export(&id, &f, format, &mut file)
-        })
-        .await
-        .map_err(|e| anyhow::anyhow!(e))??;
-        return Ok(Json(json!({ "path": path.display().to_string(), "entries": n })).into_response());
+/// The format, file name and media type of a log export.
+struct ExportFile {
+    format: ExportFormat,
+    name: String,
+    mime: &'static str,
+}
+
+impl ExportFile {
+    fn new(id: &str, format: Option<&str>) -> Self {
+        let (format, ext, mime) = match format.unwrap_or("log") {
+            "jsonl" => (ExportFormat::Jsonl, "jsonl", "application/x-ndjson"),
+            "csv" => (ExportFormat::Csv, "csv", "text/csv"),
+            _ => (ExportFormat::Log, "log", "text/plain"),
+        };
+        ExportFile { format, name: format!("stackline-{id}-{}.{ext}", chrono::Local::now().format("%Y%m%d-%H%M")), mime }
     }
+}
+
+/// Streams an export to the browser. Nothing is written on this computer.
+async fn download_export(st: St, Path(id): Path<String>, Query(p): Query<LogParams>) -> Result<Response, ApiError> {
+    st.manager.runtime(&id).ok_or_else(not_found)?;
+    let file = ExportFile::new(&id, p.format.as_deref());
+    let (f, store) = (p.filter(), st.manager.store.clone());
     // Streamed while it is read: a week of logs can be gigabytes, which must
     // not sit in memory. If the download is cancelled, writing fails and the
     // export stops.
     let (rx, tx) = tokio::io::duplex(256 * 1024);
     tokio::task::spawn_blocking(move || {
         let mut out = std::io::BufWriter::with_capacity(64 * 1024, tokio_util::io::SyncIoBridge::new(tx));
-        if let Err(e) = store.export(&id, &f, format, &mut out).and_then(|_| Ok(std::io::Write::flush(&mut out)?)) {
+        if let Err(e) = store.export(&id, &f, file.format, &mut out).and_then(|_| Ok(std::io::Write::flush(&mut out)?)) {
             tracing::debug!("export stopped: {e:#}");
         }
     });
     Ok((
         [
-            (header::CONTENT_TYPE, format!("{mime}; charset=utf-8")),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (header::CONTENT_TYPE, format!("{}; charset=utf-8", file.mime)),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", file.name)),
         ],
         axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(rx)),
     )
         .into_response())
 }
 
-fn dirs_downloads() -> std::path::PathBuf {
-    stackline_core::config::downloads_dir()
+/// Writes an export to the Downloads folder. Used by the desktop app, whose
+/// window cannot save a download itself.
+async fn save_export(st: St, Path(id): Path<String>, Query(p): Query<LogParams>) -> Result<Json<Value>, ApiError> {
+    st.manager.runtime(&id).ok_or_else(not_found)?;
+    let file = ExportFile::new(&id, p.format.as_deref());
+    let (f, store) = (p.filter(), st.manager.store.clone());
+    let dir = stackline_core::config::downloads_dir();
+    let path = dir.join(&file.name);
+    let target = path.clone();
+    let n = tokio::task::spawn_blocking(move || -> anyhow::Result<u64> {
+        std::fs::create_dir_all(&dir)?;
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&target)?);
+        store.export(&id, &f, file.format, &mut out)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e))??;
+    Ok(Json(json!({ "path": path.display().to_string(), "entries": n })))
 }
-
 async fn get_settings(st: St) -> Json<Settings> {
     Json(st.manager.config().settings)
 }
@@ -563,8 +576,8 @@ async fn put_settings(st: St, Json(s): Json<Settings>) -> Result<Json<Settings>,
     if !(1..=90).contains(&s.retention_days) {
         return Err(bad("Keep logs for 1 to 90 days."));
     }
-    if s.max_store_mb < 100 {
-        return Err(bad("Allow at least 100 MB for logs."));
+    if !(MIN_STORE_MB..=MAX_STORE_MB).contains(&s.max_store_mb) {
+        return Err(bad(format!("Allow between {MIN_STORE_MB} MB and {} GB for logs.", MAX_STORE_MB / 1024)));
     }
     if !(2..=600).contains(&s.refresh_secs) || !(1..=600).contains(&s.log_poll_secs) {
         return Err(bad("Refresh intervals must be between 2 and 600 seconds."));

@@ -21,7 +21,7 @@
   const cols: Col<ServiceRef>[] = [
     { id: 'pin', label: '', cls: 'pincell' },
     { id: 'name', label: 'Service', sort: (s) => s.name },
-    { id: 'stack', label: 'Stack', sort: (s) => s.stack },
+    { id: 'stack', label: 'Stack', sort: (s) => s.stack, cls: 'hide-xs' },
     { id: 'replicas', label: 'Replicas', sort: (s) => (s.desired ? s.running / s.desired : 2) },
     { id: 'status', label: 'Status', sort: (s) => svcState(s)[1] },
     { id: 'image', label: 'Image', sort: (s) => s.image, cls: 'hide-sm' },
@@ -29,7 +29,7 @@
     { id: 'cpu', label: 'CPU', sort: (s) => s.cpuPercent, cls: 'num hide-sm' },
     { id: 'mem', label: 'Memory', sort: (s) => s.memUsed, cls: 'num hide-sm' },
     { id: 'errors', label: 'Errors 1h', sort: (s) => errs(s), cls: 'num' },
-    { id: 'collect', label: 'Collect', cls: 'collectcell', title: 'Whether Stackline collects and stores the logs of the service' },
+    { id: 'collect', label: 'Collect', cls: 'collectcell hide-xs', title: 'Whether Stackline collects and stores the logs of the service' },
     { id: 'updated', label: 'Updated', sort: (s) => s.updatedAt, cls: 'hide-sm' },
   ]
   const tabs: Tab<ServiceRef>[] = [
@@ -80,15 +80,15 @@
     {@const e = errs(s)}
     <td class="pincell"><PinButton key={s.key} /></td>
     <td><b>{s.name}</b></td>
-    <td class="muted">{s.stack}</td>
+    <td class="muted hide-xs">{s.stack}</td>
     <td><span class="pill {cls}">{s.running}/{s.desired}</span></td>
     <td><span class="state {cls}">{state}</span></td>
     <td class="hide-sm mono clip" title={s.image}>{s.image}</td>
-    <td class="hide-sm mono muted">{s.ports.join(', ') || '–'}</td>
+    <td class="hide-sm mono muted clip narrow" title={s.ports.join(', ')}>{s.ports.join(', ') || '–'}</td>
     <td class="num hide-sm mono">{pct(s.cpuPercent, 1)}</td>
     <td class="num hide-sm mono">{bytes(s.memUsed)}</td>
     <td class="num mono" style:color={e ? 'var(--err)' : 'var(--muted)'}>{e}</td>
-    <td class="collectcell"><CollectSwitch names={[s.fullName]} label={s.fullName} /></td>
+    <td class="collectcell hide-xs"><CollectSwitch names={[s.fullName]} label={s.fullName} /></td>
     <td class="hide-sm muted">{s.updatedAt ? ago(s.updatedAt, app.now) : '–'}</td>
   {/snippet}
 </ResourceList>

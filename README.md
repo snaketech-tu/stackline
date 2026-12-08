@@ -112,6 +112,8 @@ Start Docker, then select **This computer** in Stackline. It uses `DOCKER_HOST`
 when set, otherwise a platform default socket or Windows named pipe. You can
 set an explicit **Docker endpoint** under **Connections → Edit**, for example
 `unix:///run/user/1000/docker.sock` for a rootless Docker installation.
+A `tcp://` address of another machine works, but the connection warns that
+plain TCP has no encryption and no password: use SSH for a server instead.
 
 ### Remote Docker over SSH
 
@@ -269,10 +271,19 @@ access to you:
 - **SSH connections stay private.** Stackline reaches a server's Docker
   socket through your own `ssh`. On macOS and Linux the tunnel ends in a
   socket file in a folder only your user can open, which is removed when
-  Stackline stops. On Windows it still ends in a port on `127.0.0.1` that
-  other programs on the computer could use, so do not run Stackline on a
-  Windows machine you share with people you do not trust. Your private keys
-  are never read or copied.
+  Stackline stops. On Windows, whose ssh cannot do that, each request runs
+  `docker system dial-stdio` on the server and talks to it over ssh's own
+  input and output, so nothing listens on your computer. Only a server
+  without the Docker CLI is reached through a port on `127.0.0.1`, and
+  Stackline warns about it on that connection. Every `ssh` ends with
+  Stackline, also when it crashes or is killed. Your private keys are never
+  read or copied.
+- **Connection settings cannot run commands.** Every host, jump host, key
+  file and socket path is checked before Stackline starts `ssh`, also when the
+  settings file was edited by hand: values that `ssh` would read as an option,
+  such as `-oProxyCommand=…`, and characters a shell would act on are refused.
+  The target always follows `--`, and nothing is passed through a shell on
+  your computer.
 - **Only your browser tab can use it.** The standalone server listens on
   `127.0.0.1`. Every API call needs the random sign-in token from the link it
   prints; the link stores it in a cookie that only Stackline's own pages send
@@ -303,6 +314,25 @@ cargo run -- serve --port 7070
 ```
 
 Build the UI first: its output in `ui/dist` is embedded into the Rust binary.
+
+### Connection providers
+
+A connection reaches Docker through a provider: `local` (this computer's socket,
+pipe or a `tcp://` address) or `ssh`. Each lives in its own module under
+`crates/stackline-core/src/provider/` and implements two traits:
+
+- `Provider` for its settings: `validate` holds every value to what it may be,
+  `open_step` names the step in a connection test, and `open` connects.
+- `Session` for an open connection: the Docker endpoint to use, a label, whether
+  it is still alive, a warning when it is less safe than it should be, and
+  `close`.
+
+To add one, such as Tailscale, add a module with its settings and both traits,
+then a variant to `ProviderKind`, `ProviderConfig` and the `with_provider!`
+macro in `provider/mod.rs`; the compiler lists every place that still needs it.
+In the UI, add its settings to `ProviderFields` in `ui/src/lib/types.ts`;
+`npm run check` then fails until `ui/src/lib/providers.ts` describes it.
+Stored connections keep their shape: `{"kind": "<provider>", …settings}`.
 
 ### UI development
 
@@ -385,6 +415,11 @@ The [swarm tests](e2e/tests/swarm.spec.ts) need the demo Swarm stack instead
 (`docker swarm init`, then `docker stack deploy -c stack.yaml shop` in
 `dev/demo`) and run with `npx playwright test --project swarm`. CI runs them in
 a job of their own.
+
+The [smoke tests](e2e/tests/smoke.spec.ts) need no Docker at all and run on any
+system, Windows included: `npx playwright test --project smoke`. They check that
+the built app starts, sends its security headers, explains that Docker is
+missing and refuses changes from other pages. CI runs them on Windows.
 
 ## License
 

@@ -37,14 +37,21 @@ export interface Snapshot {
 export interface ConnState {
   status: 'connecting' | 'connected' | 'error'; error: string | null; latencyMs: number | null
   endpoint: string | null; updatedAt: number | null; logsSyncedAt: number | null; logErrors: string[]
+  /** Why the way Docker is reached is less safe than it should be (a local port on Windows). */
+  warning?: string | null
   /** The connection reaches another host than its stored logs come from; collecting waits for an answer. */
   otherHost?: boolean
 }
 
 export interface SshFields { target: string; port?: number | null; identity?: string | null; jump?: string | null; socket: string }
-export type Connection =
-  | ({ id: string; name: string; kind: 'ssh' } & SshFields)
-  | { id: string; name: string; kind: 'local'; endpoint?: string | null }
+export interface LocalFields { endpoint?: string | null }
+/** The settings of each way to reach Docker, by the `kind` the server stores (its `ProviderConfig`). */
+export interface ProviderFields { ssh: SshFields; local: LocalFields }
+export type ProviderKind = keyof ProviderFields
+export type ConnectionOf<K extends ProviderKind> = { id: string; name: string; kind: K } & ProviderFields[K]
+export type Connection = { [K in ProviderKind]: ConnectionOf<K> }[ProviderKind]
+/** What the form sends to create, edit or test a connection: the server picks the id. */
+export type ConnectionInput = { [K in ProviderKind]: Omit<ConnectionOf<K>, 'id'> }[ProviderKind]
 
 export interface Settings {
   theme: 'system' | 'light' | 'dark'; retentionDays: number; maxStoreMb: number

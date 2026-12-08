@@ -2,7 +2,8 @@
   import { untrack } from 'svelte'
   // The time range of the Logs page: one-click presets, a menu to type or pick
   // any range, and steps to the range before or after.
-  import { app, PRESETS, type Preset } from '../lib/state.svelte'
+  import { app } from '../lib/state.svelte'
+  import { PRESETS, type Preset } from '../lib/logs.svelte'
   import { fieldValue, parsePoint, parseRange, rangeInput, presetText, rangeText, type Range } from '../lib/timeframe'
   import Icon from './Icon.svelte'
   import Popover from './Popover.svelte'
@@ -149,14 +150,14 @@
   .rp{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
   .rbtn{max-width:min(320px,70vw)}
   .rbtn.on{border-color:var(--accent);background:var(--accent-soft);color:var(--fg);font-weight:600}
-  .rl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+  .rl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm)}
   .steps{display:inline-flex;gap:4px}
   .steps button:disabled{opacity:.4;cursor:default}
   .chips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 10px 6px}
   .fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:2px 10px}
   .row-end{display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:8px 10px 4px}
   .note.err{color:var(--err)}
-  .ex{all:unset;cursor:pointer;color:var(--accent);font-size:11.5px}
+  .ex{all:unset;cursor:pointer;color:var(--accent);font-size:var(--fs-xs)}
   .ex:hover{text-decoration:underline}
   @media (max-width:520px){.fields{grid-template-columns:1fr}}
 </style>

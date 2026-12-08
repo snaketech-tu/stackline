@@ -14,4 +14,9 @@ fn main() {
     // Self-update downloads the release binary built for the same target.
     println!("cargo:rustc-env=STACKLINE_TARGET={}", std::env::var("TARGET").unwrap());
     println!("cargo:rerun-if-changed=updater.pub");
+    // Updates signed before this build are downgrades. Release builds start
+    // fresh, so this is when they were built; a reused local build script
+    // reports an earlier time, which only lets more through.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    println!("cargo:rustc-env=STACKLINE_BUILT_AT={now}");
 }

@@ -7,7 +7,7 @@
 
   let find = $state('')
   let needle = $derived(find.trim().toLowerCase())
-  let latest = $derived(app.update?.releases[0])
+  let latest = $derived(app.updates.state?.releases[0])
 
   const ICONS: Partial<Record<View, string>> = { services: 'services', tasks: 'tasks' }
   let counts = $derived<Partial<Record<View, { n: number; bad?: boolean; title: string }>>>({
@@ -101,7 +101,7 @@
     <a href="#connections" aria-current={app.view === 'connections' ? 'page' : undefined}><Icon name="connections" /><span class="t">Connections</span></a>
     <a href="#prefs" aria-current={app.view === 'prefs' ? 'page' : undefined}><Icon name="prefs" /><span class="t">Preferences</span></a>
     <button onclick={() => (app.help = true)}><Icon name="keyboard" /><span class="t">Shortcuts &amp; help</span><kbd>?</kbd></button>
-    {#if app.updateAvailable && latest}
+    {#if app.updates.available && latest}
       <button class="upd" onclick={() => (app.drawer = { kind: 'update' })}><Icon name="sparkle" /><span class="t">v{latest.version} available</span></button>
     {/if}
   </div>

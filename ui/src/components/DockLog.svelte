@@ -2,7 +2,8 @@
   // One tab of the log workspace: the newest lines of its source, followed
   // live, with levels and a search of its own. Older lines load on scroll.
   import { untrack } from 'svelte'
-  import { app, LEVELS, LogFilters } from '../lib/state.svelte'
+  import { app } from '../lib/state.svelte'
+  import { LEVELS, LogFilters } from '../lib/logs.svelte'
   import { fetchLogs, type LogParams } from '../lib/api'
   import { LINES, LogPages, nearEnd } from '../lib/pages.svelte'
   import { searchTerms } from '../lib/format'
@@ -85,7 +86,7 @@
   <label class="search">
     <Icon name="search" size={13} />
     <input bind:value={qInput} placeholder="Search these lines" autocomplete="off" spellcheck="false" aria-label="Search {tab.label}" />
-    {#if qInput}<button class="ib" style="width:20px;height:20px" onclick={() => (qInput = '')} aria-label="Clear search"><Icon name="x" size={11} /></button>{/if}
+    {#if qInput}<button class="ib xs hit" onclick={() => (qInput = '')} aria-label="Clear search"><Icon name="x" size={11} /></button>{/if}
   </label>
   {#if tab.q}<span class="fchip static"><span class="t">{tab.q}</span></span>{/if}
   <button class="ctl sm" class:live={!paused} aria-pressed={!paused} onclick={() => (paused = !paused)} title={paused ? 'Follow new lines again' : 'Stop following new lines'}><span class="live-dot"></span>{paused ? 'Paused' : 'Live'}</button>

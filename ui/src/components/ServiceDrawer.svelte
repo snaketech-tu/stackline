@@ -1,7 +1,8 @@
 <script lang="ts">
   // A service with its logs and errors in tabs, so you can see why it fails without leaving the page.
   import { untrack } from 'svelte'
-  import { app, LEVELS, LogFilters, type ServiceTab } from '../lib/state.svelte'
+  import { app, type ServiceTab } from '../lib/state.svelte'
+  import { LEVELS, LogFilters } from '../lib/logs.svelte'
   import { api, apiFetch, fetchEvents, fetchLogs, query, type LogParams } from '../lib/api'
   import { LINES, LogPages, nearEnd } from '../lib/pages.svelte'
   import { eventColor, eventLabel, isCrash, isServiceWide } from '../lib/events'
@@ -10,6 +11,7 @@
   import type { DockerEvent, Level, LogResponse, ServiceDetails } from '../lib/types'
   import Drawer from './Drawer.svelte'
   import Histogram from './Histogram.svelte'
+  import CopyValue from './CopyValue.svelte'
   import Icon from './Icon.svelte'
   import LogRow from './LogRow.svelte'
   import PinButton from './PinButton.svelte'
@@ -173,7 +175,7 @@
   }
   function keydown(e: KeyboardEvent) {
     const tag = (document.activeElement as HTMLElement | null)?.tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || app.palette || app.ask) return
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || app.palette || app.ask || !app.keyAllowed(e)) return
     if (e.key === '[' || e.key === ']') step(e.key === ']' ? 1 : -1)
   }
 </script>
@@ -209,7 +211,7 @@
   {#if s && tab !== 'overview' && !app.collects(s.fullName)}
     <div class="callout info">
       <div class="h"><Icon name="logs" size={14} />The logs of this service are not collected</div>
-      <span class="muted" style="font-size:12.5px">Stackline does not read new lines from it. {lines?.result.total ? 'The lines below were stored before.' : ''}</span>
+      <span class="muted" style="font-size:var(--fs-sm)">Stackline does not read new lines from it. {lines?.result.total ? 'The lines below were stored before.' : ''}</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm" onclick={() => app.setCollects([s!.fullName], true)}>Collect from now on</button>
         {#if lines?.result.total}<button class="btn ghost sm" onclick={() => app.clearService(s!.fullName).catch((e) => app.notify(app.describe(e), 'err'))}>Delete stored lines</button>{/if}
@@ -235,7 +237,7 @@
         <div class="h"><Icon name="x" size={14} />Nothing running{#if t?.exitCode}{' · '}exit {t.exitCode}{/if}{#if fails}{' · '}{fails} earlier {fails === 1 ? 'task' : 'tasks'} failed{/if}</div>
         {#if newest}
           <pre>{tidy(firstLine(newest.text))}</pre>
-          <span class="muted" style="font-size:12px">Newest line, from replica {newest.replica}, {ago(newest.ts / 1000, app.now)}.{#if t?.error} Docker says: {t.error}{/if}</span>
+          <span class="muted" style="font-size:var(--fs-xs)">Newest line, from replica {newest.replica}, {ago(newest.ts / 1000, app.now)}.{#if t?.error} Docker says: {t.error}{/if}</span>
         {:else if t?.error || t?.message}
           <pre>{t.error || t.message}</pre>
         {/if}
@@ -267,20 +269,20 @@
             </button>
           {/each}
         </div>
-        {#if d.newErrors.length > 3}<span class="muted" style="font-size:12px">and {d.newErrors.length - 3} more</span>{/if}
+        {#if d.newErrors.length > 3}<span class="muted" style="font-size:var(--fs-xs)">and {d.newErrors.length - 3} more</span>{/if}
       </div>
     {/if}
     {#if crashes}
       <button class="callout warnish" onclick={() => setTab('events')}>
         <span class="h"><Icon name="clock" size={14} />{crashes} {crashes === 1 ? 'crash' : 'crashes'} in the last 24 hours</span>
-        <span class="muted" style="font-size:12px">See when, and the lines each replica printed before it stopped.</span>
+        <span class="muted" style="font-size:var(--fs-xs)">See when, and the lines each replica printed before it stopped.</span>
       </button>
     {/if}
     {@const d = details}
     <div class="dsec">
       <h4>At a glance</h4>
       <dl class="kv">
-        <dt>Image</dt><dd>{d?.image || s.image}</dd>
+        <dt>Image</dt><dd><CopyValue value={d?.image || s.image} label="image" /></dd>
         <dt>Ports</dt><dd>{(d?.ports.length ? d.ports : s.ports).join(', ') || '–'}</dd>
         <dt>Stack</dt><dd>{s.stack} · {s.mode}{#if s.kind === 'swarm'}{' · '}{s.desired} {s.desired === 1 ? 'replica' : 'replicas'}{/if}</dd>
         <dt>Usage</dt><dd>CPU {pct(s.cpuPercent, 1)} · memory {bytes(s.memUsed)}</dd>
@@ -293,9 +295,9 @@
         {#if d?.restartCount != null}<dt>Restarts</dt><dd style:color={d.restartCount ? 'var(--warn)' : undefined}>{d.restartCount}{#if d.oomKilled}{' · '}<span style="color:var(--err)">last exit was out of memory</span>{/if}</dd>{/if}
         {#if d?.stopGrace}<dt>Stop grace</dt><dd>{d.stopGrace}</dd>{/if}
         {#if d?.logDriver}<dt>Log driver</dt><dd>{d.logDriver}</dd>{/if}
-        {#if s.kind === 'swarm'}<dt>Service ID</dt><dd>{s.id.slice(0, 12)}</dd>{/if}
+        {#if s.kind === 'swarm'}<dt>Service ID</dt><dd><CopyValue value={s.id} shown={s.id.slice(0, 12)} label="service ID" /></dd>{/if}
       </dl>
-      {#if detailsError && !d}<span class="muted" style="font-size:12px">More details could not be read: {detailsError}</span>{/if}
+      {#if detailsError && !d}<span class="muted" style="font-size:var(--fs-xs)">More details could not be read: {detailsError}</span>{/if}
     </div>
     <div>
       <h4>{s.kind === 'swarm' ? 'Tasks' : 'Containers'}</h4>
@@ -309,9 +311,9 @@
                 <td class="mono">{t.slot}</td>
                 <td class="mono">{t.node}</td>
                 <td>
-                  <span class="pill {pc}">{label}</span>{#if t.exitCode}<span class="muted mono" style="font-size:11.5px"> exit {t.exitCode}</span>{/if}
-                  {#if t.failures}<span class="muted" style="font-size:11.5px;white-space:nowrap"> · {t.failures} failed before</span>{/if}
-                  {#if t.error || (t.state !== 'running' && t.message)}<div class="muted" style="font-size:12px;margin-top:3px;white-space:pre-wrap">{t.error || t.message}</div>{/if}
+                  <span class="pill {pc}">{label}</span>{#if t.exitCode}<span class="muted mono" style="font-size:var(--fs-xs)"> exit {t.exitCode}</span>{/if}
+                  {#if t.failures}<span class="muted" style="font-size:var(--fs-xs);white-space:nowrap"> · {t.failures} failed before</span>{/if}
+                  {#if t.error || (t.state !== 'running' && t.message)}<div class="muted" style="font-size:var(--fs-xs);margin-top:3px;white-space:pre-wrap">{t.error || t.message}</div>{/if}
                 </td>
                 <td class="muted" style="white-space:nowrap">{t.since ? ago(t.since, app.now) : '–'}</td>
                 <td class="hide-sm mono" style="white-space:nowrap">{t.cpuPercent == null && t.memUsed == null ? '–' : `${pct(t.cpuPercent, 1)} · ${bytes(t.memUsed)}`}</td>
@@ -434,11 +436,11 @@
       <label class="search">
         <Icon name="search" size={14} />
         <input bind:value={qInput} placeholder="Search this service" autocomplete="off" spellcheck="false" />
-        {#if qInput}<button class="ib" style="width:22px;height:22px" onclick={() => (qInput = '')} aria-label="Clear search"><Icon name="x" size={12} /></button>{/if}
+        {#if qInput}<button class="ib xs hit" onclick={() => (qInput = '')} aria-label="Clear search"><Icon name="x" size={12} /></button>{/if}
       </label>
       {#if replica}<button class="fchip" onclick={() => (replica = null)} aria-label="All replicas"><span class="t">replica {replica}</span><span class="x"><Icon name="x" size={11} /></span></button>{/if}
       <span class="spacer"></span>
-      <span class="muted" style="font-size:12px;display:inline-flex;gap:6px;align-items:center"><span class="live-dot" style="background:var(--err)"></span>live</span>
+      <span class="muted" style="font-size:var(--fs-xs);display:inline-flex;gap:6px;align-items:center"><span class="live-dot" style="background:var(--err)"></span>live</span>
     </div>
     <div class="boxed">
       <div class="stream">

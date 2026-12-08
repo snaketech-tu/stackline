@@ -76,11 +76,11 @@
   .tf{display:grid;gap:3px;min-width:0}
   .field{min-width:0}
   .box{position:relative;display:flex;align-items:center;min-width:0}
-  .box .mono{height:34px;font-size:12.5px;min-width:0;width:100%;padding:0 34px 0 8px}
+  .box .mono{height:34px;font-size:var(--fs-sm);min-width:0;width:100%;padding:0 34px 0 8px}
   .box .mono[aria-invalid="true"]{border-color:var(--err)}
   .cal{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
   .cal:hover{background:var(--panel-2);color:var(--fg)}
   .ghost{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
-  .mean{font-size:11.5px;color:var(--muted);padding-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mean{font-size:var(--fs-xs);color:var(--muted);padding-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mean.bad{color:var(--err)}
 </style>
