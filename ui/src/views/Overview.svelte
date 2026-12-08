@@ -2,7 +2,7 @@
   import { app } from '../lib/state.svelte'
   import { fetchEvents, fetchLogs } from '../lib/api'
   import { eventLabel, isCrash } from '../lib/events'
-  import { ago, bytes, firstLine, hhmm, pct, plural, tidy } from '../lib/format'
+  import { ago, bytes, escapeHtml as esc, firstLine, hhmm, pct, plural, tidy } from '../lib/format'
   import { memPct, nodeDot, nodeRole, stackState, svcProblem } from '../lib/health'
   import type { DockerEvent, LogResponse, ServiceRef } from '../lib/types'
   import Histogram from '../components/Histogram.svelte'
@@ -176,9 +176,7 @@
     app.logs.setPreset('1h')
   }
 
-  function esc(s: string) {
-    return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-  }
+
   function openStack(name: string) {
     app.drill('services', { stack: name })
   }

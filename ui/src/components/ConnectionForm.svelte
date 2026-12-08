@@ -3,13 +3,12 @@
   import { untrack } from 'svelte'
   import { app } from '../lib/state.svelte'
   import { post, put } from '../lib/api'
-  import type { Connection, TestStep } from '../lib/types'
+  import type { Connection, ConnectionInput, ProviderKind, TestStep } from '../lib/types'
   import Icon from './Icon.svelte'
   import TestSteps from './TestSteps.svelte'
 
   let { conn = null, ondone }: { conn?: Connection | null; ondone: () => void } = $props()
 
-  type Kind = 'ssh' | 'local'
   /** Where the engines listen. Podman needs its API socket switched on: `systemctl [--user] enable --now podman.socket`. */
   const SOCKETS = [
     ['Docker', '/var/run/docker.sock'],
@@ -18,7 +17,7 @@
   ] as const
   // The form edits a copy; the drawer or row remounts it for another connection.
   const c = untrack(() => conn)
-  let kind = $state<Kind>(c?.kind ?? 'ssh')
+  let kind = $state<ProviderKind>(c?.kind ?? 'ssh')
   let name = $state(c?.name ?? '')
   let target = $state(c?.kind === 'ssh' ? c.target : '')
   let port = $state(c?.kind === 'ssh' && c.port ? String(c.port) : '')
@@ -32,8 +31,8 @@
   let error = $state<string | null>(null)
   let failed = $state(false)
 
-  function body() {
-    if (kind === 'local') return { name: name.trim() || 'This computer', kind, endpoint: endpoint.trim() || null }
+  function body(): ConnectionInput {
+    if (kind === 'local') return { name: name.trim() || 'This computer', kind: 'local', endpoint: endpoint.trim() || null }
     // `user@host:2222` works too: ssh itself does not take a port in the target.
     let t = target.trim()
     let p = port.trim()
@@ -44,7 +43,7 @@
     }
     return {
       name: name.trim() || t,
-      kind,
+      kind: 'ssh',
       target: t,
       port: p ? Number(p) : null,
       identity: identity.trim() || null,

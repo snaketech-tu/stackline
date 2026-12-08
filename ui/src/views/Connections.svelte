@@ -2,6 +2,7 @@
   import { app } from '../lib/state.svelte'
   import { del, post } from '../lib/api'
   import type { Connection, TestStep } from '../lib/types'
+  import { badgeOf, providerOf, targetOf, viaOf } from '../lib/providers'
   import ConnectionForm from '../components/ConnectionForm.svelte'
   import Icon from '../components/Icon.svelte'
   import TestSteps from '../components/TestSteps.svelte'
@@ -10,10 +11,7 @@
   let confirmDelete = $state<string | null>(null)
   let tests = $state<Record<string, TestStep[] | 'running'>>({})
 
-  function targetOf(c: Connection) {
-    if (c.kind === 'local') return c.endpoint || 'Default Docker socket'
-    return `${c.target}${c.port ? ':' + c.port : ''}`
-  }
+
   /** The status dot: green when connected, red on an error, grey while connecting or not opened. */
   function dot(c: Connection) {
     const s = app.stateOf(c.id)?.status
@@ -64,8 +62,8 @@
           {@const warning = app.stateOf(c.id)?.warning}
           <tr class="click" onclick={() => open(c)} title="Open {c.name}">
             <td><span style="display:inline-flex;gap:10px;align-items:center"><span class="dot {dot(c)}" role="img" aria-label={status(c)} title={status(c)}></span><b>{c.name}</b>{#if active}<span class="pill ok">active</span>{/if}{#if warning}<span class="pill warn" title={warning}>local port</span>{/if}</span></td>
-            <td class="mono">{targetOf(c)}{#if c.kind === 'ssh' && c.jump}<span class="muted"> via {c.jump}</span>{/if}</td>
-            <td class="hide-sm"><span class="pill {c.kind === 'ssh' ? 'acc' : ''}">{c.kind === 'ssh' ? 'SSH' : 'Local'}</span></td>
+            <td class="mono">{targetOf(c)}{#if viaOf(c)}<span class="muted"> via {viaOf(c)}</span>{/if}</td>
+            <td class="hide-sm"><span class="pill {providerOf(c).onThisComputer ? '' : 'acc'}">{badgeOf(c)}</span></td>
             <td class="hide-sm mono muted">{latency(c)}</td>
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <td class="actcell" onclick={(e) => e.stopPropagation()}>

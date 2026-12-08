@@ -112,6 +112,8 @@ Start Docker, then select **This computer** in Stackline. It uses `DOCKER_HOST`
 when set, otherwise a platform default socket or Windows named pipe. You can
 set an explicit **Docker endpoint** under **Connections → Edit**, for example
 `unix:///run/user/1000/docker.sock` for a rootless Docker installation.
+A `tcp://` address of another machine works, but the connection warns that
+plain TCP has no encryption and no password: use SSH for a server instead.
 
 ### Remote Docker over SSH
 
@@ -276,6 +278,12 @@ access to you:
   Stackline warns about it on that connection. Every `ssh` ends with
   Stackline, also when it crashes or is killed. Your private keys are never
   read or copied.
+- **Connection settings cannot run commands.** Every host, jump host, key
+  file and socket path is checked before Stackline starts `ssh`, also when the
+  settings file was edited by hand: values that `ssh` would read as an option,
+  such as `-oProxyCommand=…`, and characters a shell would act on are refused.
+  The target always follows `--`, and nothing is passed through a shell on
+  your computer.
 - **Only your browser tab can use it.** The standalone server listens on
   `127.0.0.1`. Every API call needs the random sign-in token from the link it
   prints; the link stores it in a cookie that only Stackline's own pages send
@@ -306,6 +314,25 @@ cargo run -- serve --port 7070
 ```
 
 Build the UI first: its output in `ui/dist` is embedded into the Rust binary.
+
+### Connection providers
+
+A connection reaches Docker through a provider: `local` (this computer's socket,
+pipe or a `tcp://` address) or `ssh`. Each lives in its own module under
+`crates/stackline-core/src/provider/` and implements two traits:
+
+- `Provider` for its settings: `validate` holds every value to what it may be,
+  `open_step` names the step in a connection test, and `open` connects.
+- `Session` for an open connection: the Docker endpoint to use, a label, whether
+  it is still alive, a warning when it is less safe than it should be, and
+  `close`.
+
+To add one, such as Tailscale, add a module with its settings and both traits,
+then a variant to `ProviderKind`, `ProviderConfig` and the `with_provider!`
+macro in `provider/mod.rs`; the compiler lists every place that still needs it.
+In the UI, add its settings to `ProviderFields` in `ui/src/lib/types.ts`;
+`npm run check` then fails until `ui/src/lib/providers.ts` describes it.
+Stored connections keep their shape: `{"kind": "<provider>", …settings}`.
 
 ### UI development
 

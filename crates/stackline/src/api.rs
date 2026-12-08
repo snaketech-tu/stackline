@@ -12,8 +12,9 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use stackline_core::config::{Collect, ConnectionConfig, ConnectionKind, Settings, new_id};
+use stackline_core::config::{Collect, ConnectionConfig, Settings, new_id};
 use stackline_core::logs::Level;
+use stackline_core::provider::ProviderConfig;
 use stackline_core::runtime::test_connection;
 use stackline_core::store::{ExportFormat, LogFilter, Page};
 
@@ -104,27 +105,16 @@ async fn list_connections(st: St) -> Json<Value> {
 struct ConnectionInput {
     name: String,
     #[serde(flatten)]
-    kind: ConnectionKind,
+    provider: ProviderConfig,
 }
 
+/// The name is the API's business; everything about reaching Docker is the provider's,
+/// which checks it again when it opens so a hand-edited config gets the same rules.
 fn validate(input: &ConnectionInput) -> Result<(), ApiError> {
     if input.name.trim().is_empty() {
         return Err(bad("Give the connection a name."));
     }
-    if let ConnectionKind::Ssh(t) = &input.kind {
-        if t.target.trim().is_empty() {
-            return Err(bad("Enter a host, user@host or an alias from ~/.ssh/config."));
-        }
-        for v in [Some(&t.target), t.jump.as_ref(), t.identity.as_ref()].into_iter().flatten() {
-            if v.trim_start().starts_with('-') || v.contains(char::is_whitespace) {
-                return Err(bad(format!("\"{v}\" is not a valid host or path.")));
-            }
-        }
-        if !t.socket.starts_with('/') {
-            return Err(bad("The Docker socket path must start with /."));
-        }
-    }
-    Ok(())
+    input.provider.validate().map_err(|e| bad(e.message))
 }
 
 async fn create_connection(st: St, Json(input): Json<ConnectionInput>) -> Result<Json<ConnectionConfig>, ApiError> {
@@ -132,7 +122,7 @@ async fn create_connection(st: St, Json(input): Json<ConnectionInput>) -> Result
     let mut created = None;
     st.manager.update_config(|c| {
         let taken: Vec<String> = c.connections.iter().map(|x| x.id.clone()).collect();
-        let cc = ConnectionConfig { id: new_id(&input.name, &taken), name: input.name.trim().to_string(), kind: input.kind };
+        let cc = ConnectionConfig { id: new_id(&input.name, &taken), name: input.name.trim().to_string(), provider: input.provider };
         c.connections.push(cc.clone());
         created = Some(cc);
     })?;
@@ -147,10 +137,10 @@ async fn update_connection(st: St, Path(id): Path<String>, Json(input): Json<Con
         if let Some(cc) = c.connections.iter_mut().find(|x| x.id == id) {
             cc.name = input.name.trim().to_string();
             // Another host is not the one someone allowed changes on: it starts read-only.
-            if cc.kind != input.kind {
+            if cc.provider != input.provider {
                 c.writable.remove(&id);
             }
-            cc.kind = input.kind;
+            cc.provider = input.provider;
             updated = Some(cc.clone());
         }
     })?;
@@ -173,7 +163,7 @@ async fn delete_connection(st: St, Path(id): Path<String>) -> Result<StatusCode,
 
 async fn test(Json(input): Json<ConnectionInput>) -> Result<Json<Value>, ApiError> {
     validate(&input)?;
-    let cfg = ConnectionConfig { id: "test".into(), name: input.name, kind: input.kind };
+    let cfg = ConnectionConfig { id: "test".into(), name: input.name, provider: input.provider };
     Ok(Json(json!(test_connection(&cfg).await)))
 }
 

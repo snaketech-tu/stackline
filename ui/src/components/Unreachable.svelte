@@ -2,6 +2,7 @@
   // Shown in place of a page while the active connection has never answered:
   // what went wrong in plain words, what to try, and the raw error for later.
   import { app } from '../lib/state.svelte'
+  import { providerOf } from '../lib/providers'
   import Icon from './Icon.svelte'
 
   let { error }: { error: string } = $props()
@@ -9,7 +10,7 @@
   // The server puts a suggested fix on the line after the error.
   let [raw, ...rest] = $derived(error.split('\n'))
   let hint = $derived(rest.join(' ').trim())
-  let local = $derived(app.active?.kind === 'local')
+  let local = $derived(!!app.active && providerOf(app.active).onThisComputer)
   let healthy = $derived(app.connections.filter((c) => c.id !== app.activeId && app.states[c.id]?.status === 'connected'))
   let retrying = $state(false)
 

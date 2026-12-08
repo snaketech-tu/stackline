@@ -314,3 +314,55 @@ async fn a_connection_is_read_only_until_switched_and_again_on_another_host() {
     send(&app, req("DELETE", "/api/connections/prod-eu", None)).await;
     assert!(app.state.manager.config().writable.is_empty());
 }
+
+/// Connection settings end up as arguments to ssh or as a Docker address, so anything
+/// that could pass for an option or reach another program is refused at every way in:
+/// creating, editing and testing a connection. None of them may reach the config.
+#[tokio::test]
+async fn connection_settings_that_could_run_commands_are_refused_everywhere() {
+    let app = app();
+    let ok = json!({ "name": "Prod EU", "kind": "ssh", "target": "deploy@203.0.113.10", "socket": "/var/run/docker.sock" });
+    let (status, c) = send(&app, req("POST", "/api/connections", Some(ok))).await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let saved = app.state.manager.config().connections;
+
+    let ssh = |extra: Value| {
+        let mut v = json!({ "name": "x", "kind": "ssh", "target": "deploy@203.0.113.10", "socket": "/var/run/docker.sock" });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let attacks = [
+        ("target", ssh(json!({ "target": "-oProxyCommand=calc.exe" }))),
+        ("target", ssh(json!({ "target": " -oProxyCommand=calc.exe" }))),
+        ("target", ssh(json!({ "target": "host;calc.exe" }))),
+        ("target", ssh(json!({ "target": "host$(id)" }))),
+        ("target", ssh(json!({ "target": "host\nProxyCommand calc" }))),
+        ("target", ssh(json!({ "target": "" }))),
+        ("jump", ssh(json!({ "jump": "-oProxyCommand=calc.exe" }))),
+        ("jump", ssh(json!({ "jump": "bastion,-oProxyCommand=calc" }))),
+        ("identity", ssh(json!({ "identity": "-oProxyCommand=calc.exe" }))),
+        ("identity", ssh(json!({ "identity": "key\u{0}file" }))),
+        ("port", ssh(json!({ "port": 0 }))),
+        ("socket", ssh(json!({ "socket": "/run/docker.sock'; rm -rf / '" }))),
+        ("socket", ssh(json!({ "socket": "docker.sock" }))),
+        ("socket", ssh(json!({ "socket": "/run/docker.sock\nid" }))),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "ssh://host" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "tcp://" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "unix://relative.sock" })),
+        ("endpoint", json!({ "name": "x", "kind": "local", "endpoint": "tcp://host:2375\r\nX: y" })),
+    ];
+    for (field, input) in attacks {
+        for (method, path) in [("POST", "/api/connections"), ("PUT", "/api/connections/prod-eu"), ("POST", "/api/connections/test")] {
+            let (status, body) = send(&app, req(method, path, Some(input.clone()))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path} accepted bad {field}: {input} -> {body}");
+            assert!(body["error"].is_string(), "{body}");
+        }
+    }
+    assert_eq!(app.state.manager.config().connections, saved, "a refused change reached the config");
+
+    // A kind this build does not know is refused by the type, not trusted.
+    let unknown = json!({ "name": "x", "kind": "tailscale", "target": "host" });
+    let (status, _) = send(&app, req("POST", "/api/connections", Some(unknown))).await;
+    assert!(status.is_client_error(), "{status}");
+    assert_eq!(app.state.manager.config().connections, saved);
+}

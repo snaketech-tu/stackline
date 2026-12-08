@@ -1,4 +1,4 @@
-//! SSH access to a remote Docker host.
+//! The SSH provider: Docker on a server, reached through the system's `ssh`.
 //!
 //! Stackline runs your system `ssh` so that `~/.ssh/config`, the agent, keys and
 //! ProxyJump all work exactly as in a terminal. Nothing is installed or opened
@@ -25,11 +25,12 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use tokio::process::{Child, Command};
 
-use super::process::{ProcessGroup, StderrTail, background};
-use super::{CommandEndpoint, DockerClient, Endpoint};
+use super::{Invalid, Provider, ProviderKind, Session, argument};
+use crate::docker::process::{ProcessGroup, StderrTail, background};
+use crate::docker::{CommandEndpoint, DockerClient, Endpoint};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SshTarget {
+pub struct SshConfig {
     /// `host`, `user@host` or an alias from `~/.ssh/config`.
     pub target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,6 +48,74 @@ pub struct SshTarget {
 
 pub fn default_socket() -> String {
     "/var/run/docker.sock".to_string()
+}
+
+impl Default for SshConfig {
+    fn default() -> Self {
+        SshConfig { target: String::new(), port: None, identity: None, jump: None, socket: default_socket() }
+    }
+}
+
+impl SshConfig {
+    /// `deploy@host:2222`, as people see the connection.
+    fn shown(&self) -> String {
+        format!("{}{}", self.target, self.port.map(|p| format!(":{p}")).unwrap_or_default())
+    }
+}
+
+/// Characters of a path on a POSIX server such as `/run/user/1000/docker.sock`.
+fn is_path_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "/._-".contains(c)
+}
+
+/// Characters of a host, `user@host`, an ssh config alias or an IPv6 address.
+fn is_host_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "._-@:[]%+".contains(c)
+}
+
+impl Provider for SshConfig {
+    const KIND: ProviderKind = ProviderKind::Ssh;
+
+    /// Every value here becomes an argument of `ssh`, and the socket a word of
+    /// a command the server's shell runs, so each is held to what it can be.
+    fn validate(&self) -> Result<(), Invalid> {
+        argument("target", &self.target, "A host, user@host or ssh alias")?;
+        if !self.target.chars().all(is_host_char) {
+            return Err(Invalid::new("target", format!("\"{}\" is not a host, user@host or ssh alias.", self.target)));
+        }
+        if self.port == Some(0) {
+            return Err(Invalid::new("port", "The port must be between 1 and 65535."));
+        }
+        if let Some(jump) = self.jump.as_deref().filter(|j| !j.is_empty()) {
+            // ssh opens every hop of the list with its own command line, so each must be a host.
+            for hop in jump.split(',') {
+                argument("jump", hop, "A jump host")?;
+                if !hop.chars().all(is_host_char) {
+                    return Err(Invalid::new("jump", format!("\"{jump}\" is not a jump host such as me@bastion:22.")));
+                }
+            }
+        }
+        if let Some(identity) = self.identity.as_deref().filter(|i| !i.is_empty()) {
+            // Paths may hold spaces (C:\Users\Jane Doe\.ssh\id_ed25519); they are one argument either way.
+            if identity.starts_with('-') || identity.chars().any(char::is_control) {
+                return Err(Invalid::new("identity", "The key file must be a path, and cannot start with \"-\"."));
+            }
+        }
+        // Quoted for the remote shell, but also the right half of `-L local:remote`, where a
+        // colon would start another field: so only the characters socket paths are made of.
+        if !self.socket.starts_with('/') || !self.socket.chars().all(is_path_char) {
+            return Err(Invalid::new("socket", "The Docker socket path must start with / and use only letters, digits and / . _ -."));
+        }
+        Ok(())
+    }
+
+    fn open_step(&self) -> String {
+        format!("SSH to {} and reach {}", self.target, self.socket)
+    }
+
+    async fn open(&self) -> Result<Box<dyn Session>> {
+        Ok(Box::new(SshTunnel::open(self).await?))
+    }
 }
 
 /// How long ssh may take to log in and reach Docker.
@@ -79,8 +148,11 @@ impl Transport {
     }
 }
 
+/// An opened SSH connection to the server's Docker.
 pub struct SshTunnel {
     link: Link,
+    /// `deploy@host:2222`.
+    shown: String,
     /// Set when the link is less safe than it should be.
     warning: Option<&'static str>,
 }
@@ -91,25 +163,18 @@ enum Link {
 }
 
 impl SshTunnel {
-    pub async fn open(t: &SshTarget) -> Result<SshTunnel> {
+    async fn open(t: &SshConfig) -> Result<SshTunnel> {
+        let shown = t.shown();
         if Transport::preferred() == Transport::Stdio {
             match open_stdio(t).await {
-                Ok(endpoint) => return Ok(SshTunnel { link: Link::Stdio(endpoint), warning: None }),
+                Ok(endpoint) => return Ok(SshTunnel { link: Link::Stdio(endpoint), shown, warning: None }),
                 Err(Opened::Unsupported(why)) => tracing::info!("{}: no dial-stdio ({why}), forwarding a port instead", t.target),
                 Err(Opened::Failed(e)) => return Err(e),
             }
             let forward = Forward::open(t).await?;
-            return Ok(SshTunnel { link: Link::Forward(forward), warning: cfg!(not(unix)).then_some(PORT_WARNING) });
+            return Ok(SshTunnel { link: Link::Forward(forward), shown, warning: cfg!(not(unix)).then_some(PORT_WARNING) });
         }
-        Ok(SshTunnel { link: Link::Forward(Forward::open(t).await?), warning: None })
-    }
-
-    /// Where the Docker API of the server is reached through this tunnel.
-    pub fn endpoint(&self) -> Endpoint {
-        match &self.link {
-            Link::Forward(f) => f.local.endpoint(),
-            Link::Stdio(c) => Endpoint::Command(c.clone()),
-        }
+        Ok(SshTunnel { link: Link::Forward(Forward::open(t).await?), shown, warning: None })
     }
 
     pub fn transport(&self) -> Transport {
@@ -118,13 +183,21 @@ impl SshTunnel {
             Link::Stdio(_) => Transport::Stdio,
         }
     }
+}
 
-    /// Why this link is less safe than it should be, if it is.
-    pub fn warning(&self) -> Option<&'static str> {
-        self.warning
+impl Session for SshTunnel {
+    fn endpoint(&self) -> Endpoint {
+        match &self.link {
+            Link::Forward(f) => f.local.endpoint(),
+            Link::Stdio(c) => Endpoint::Command(c.clone()),
+        }
     }
 
-    pub fn is_alive(&mut self) -> bool {
+    fn label(&self) -> String {
+        format!("ssh {}", self.shown)
+    }
+
+    fn is_alive(&mut self) -> bool {
         match &self.link {
             Link::Forward(f) => matches!(f.child.lock().unwrap().try_wait(), Ok(None)),
             // Each request starts its own process; a failed one is reported by the request.
@@ -132,31 +205,34 @@ impl SshTunnel {
         }
     }
 
-    /// Stops ssh right away, e.g. before Stackline exits or restarts.
-    pub fn kill(&mut self) {
-        match &self.link {
-            Link::Forward(f) => f.kill(),
-            Link::Stdio(c) => c.kill_all(),
-        }
+    fn warning(&self) -> Option<&str> {
+        self.warning
     }
 
     /// The last thing ssh printed, e.g. a permission error on the remote socket.
-    pub fn last_message(&self) -> Option<String> {
+    fn last_message(&self) -> Option<String> {
         match &self.link {
             Link::Forward(f) => f.stderr.last(),
             Link::Stdio(c) => c.stderr().last(),
+        }
+    }
+
+    fn close(&mut self) {
+        match &self.link {
+            Link::Forward(f) => f.kill(),
+            Link::Stdio(c) => c.kill_all(),
         }
     }
 }
 
 impl Drop for SshTunnel {
     fn drop(&mut self) {
-        self.kill();
+        self.close();
     }
 }
 
 /// Options every ssh started by Stackline gets, before the target.
-fn base_args(t: &SshTarget) -> Vec<String> {
+fn base_args(t: &SshConfig) -> Vec<String> {
     let mut args: Vec<String> =
         ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
             .map(String::from)
@@ -174,8 +250,10 @@ fn base_args(t: &SshTarget) -> Vec<String> {
 }
 
 /// The arguments of `ssh … docker system dial-stdio` for `t`.
-fn stdio_args(t: &SshTarget) -> Vec<String> {
+fn stdio_args(t: &SshConfig) -> Vec<String> {
     let mut args = base_args(t);
+    // -- ends the options: whatever the destination says, ssh reads it as a host.
+    args.push("--".into());
     args.push(t.target.clone());
     // The remote shell runs this, so the socket path is quoted.
     args.push(format!("docker --host {} system dial-stdio", shell_quote(&format!("unix://{}", t.socket))));
@@ -194,7 +272,7 @@ enum Opened {
     Failed(anyhow::Error),
 }
 
-async fn open_stdio(t: &SshTarget) -> Result<Arc<CommandEndpoint>, Opened> {
+async fn open_stdio(t: &SshConfig) -> Result<Arc<CommandEndpoint>, Opened> {
     let label = format!("ssh {}{}", t.target, t.port.map(|p| format!(":{p}")).unwrap_or_default());
     let endpoint = CommandEndpoint::new(ssh_binary(), stdio_args(t), label);
     let probe = DockerClient::new(Endpoint::Command(endpoint.clone()));
@@ -237,7 +315,7 @@ struct Forward {
 }
 
 impl Forward {
-    async fn open(t: &SshTarget) -> Result<Forward> {
+    async fn open(t: &SshConfig) -> Result<Forward> {
         let local = Local::new()?;
         let mut cmd = Command::new(ssh_binary());
         cmd.args(base_args(t)).args(["-N", "-o", "ExitOnForwardFailure=yes"]);
@@ -245,7 +323,7 @@ impl Forward {
         // Replace a stale socket file, and keep the new one to this user.
         cmd.args(["-o", "StreamLocalBindUnlink=yes", "-o", "StreamLocalBindMask=0177"]);
         cmd.arg("-L").arg(format!("{}:{}", local.listen_spec(), t.socket));
-        cmd.arg(&t.target);
+        cmd.arg("--").arg(&t.target);
         let mut cmd = background(cmd);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = cmd.spawn().context("could not start `ssh`. Is the OpenSSH client installed and on PATH?")?;
@@ -395,8 +473,8 @@ fn expand_tilde(p: &str) -> String {
 mod tests {
     use super::*;
 
-    fn target(socket: &str) -> SshTarget {
-        SshTarget {
+    fn target(socket: &str) -> SshConfig {
+        SshConfig {
             target: "deploy@example".into(),
             port: Some(2222),
             identity: None,
@@ -413,6 +491,7 @@ mod tests {
         assert_eq!(args[at("-p") + 1], "2222");
         assert_eq!(args[at("-J") + 1], "me@bastion");
         assert!(at("deploy@example") < args.len() - 1, "the target comes before the remote command");
+        assert_eq!(at("--") + 1, at("deploy@example"), "options end right before the target");
         assert_eq!(args.last().unwrap(), "docker --host 'unix:///run/user/1000/docker.sock' system dial-stdio");
         assert!(!args.iter().any(|a| a == "-L" || a == "-N"), "nothing listens locally: {args:?}");
     }
@@ -421,6 +500,38 @@ mod tests {
     fn socket_paths_cannot_break_out_of_the_remote_command() {
         let args = stdio_args(&target("/tmp/x';reboot;'"));
         assert_eq!(args.last().unwrap(), r"docker --host 'unix:///tmp/x'\'';reboot;'\''' system dial-stdio");
+    }
+
+    #[test]
+    fn settings_that_could_run_commands_are_refused() {
+        let with = |f: fn(&mut SshConfig)| {
+            let mut c = target("/var/run/docker.sock");
+            f(&mut c);
+            c.validate().err().map(|e| e.field)
+        };
+        assert_eq!(with(|_| {}), None);
+        // ssh would read these as options; -oProxyCommand runs a program on this computer.
+        assert_eq!(with(|c| c.target = "-oProxyCommand=calc.exe".into()), Some("target"));
+        assert_eq!(with(|c| c.target = "host -oProxyCommand=calc".into()), Some("target"));
+        assert_eq!(with(|c| c.target = "host;calc".into()), Some("target"));
+        assert_eq!(with(|c| c.target = "$(calc)".into()), Some("target"));
+        assert_eq!(with(|c| c.target = String::new()), Some("target"));
+        assert_eq!(with(|c| c.jump = Some("-oProxyCommand=calc".into())), Some("jump"));
+        assert_eq!(with(|c| c.jump = Some("a b".into())), Some("jump"));
+        assert_eq!(with(|c| c.jump = Some("bastion,-oProxyCommand=calc".into())), Some("jump"));
+        assert_eq!(with(|c| c.jump = Some("bastion,".into())), Some("jump"));
+        assert_eq!(with(|c| c.identity = Some("-oProxyCommand=calc".into())), Some("identity"));
+        assert_eq!(with(|c| c.identity = Some("key\nProxyCommand calc".into())), Some("identity"));
+        assert_eq!(with(|c| c.port = Some(0)), Some("port"));
+        assert_eq!(with(|c| c.socket = "docker.sock".into()), Some("socket"));
+        assert_eq!(with(|c| c.socket = "/x\ncalc".into()), Some("socket"));
+        assert_eq!(with(|c| c.socket = "/x';reboot;'".into()), Some("socket"));
+        assert_eq!(with(|c| c.socket = "/x:127.0.0.1:22".into()), Some("socket"));
+        assert_eq!(with(|c| c.socket = "/run/user/1000/docker.sock".into()), None);
+        // What people really type.
+        assert_eq!(with(|c| c.target = "[2001:db8::1]".into()), None);
+        assert_eq!(with(|c| c.jump = Some("me@bastion:22,me@inner".into())), None);
+        assert_eq!(with(|c| c.identity = Some(r"C:\Users\Jane Doe\.ssh\id_ed25519".into())), None);
     }
 
     #[test]
@@ -523,7 +634,7 @@ while True:
                 std::env::set_var("STACKLINE_SSH", &ssh);
                 std::env::set_var("FAKE_SSH_ARGS", &args_file);
             }
-            let target = SshTarget { target: "me@example".into(), port: None, identity: None, jump: None, socket: default_socket() };
+            let target = SshConfig { target: "me@example".into(), port: None, identity: None, jump: None, socket: default_socket() };
             let mut tunnel = SshTunnel::open(&target).await.unwrap();
             assert_eq!(tunnel.transport(), Transport::Forward);
             assert!(tunnel.warning().is_none());
@@ -538,7 +649,7 @@ while True:
             let v: serde_json::Value = DockerClient::new(tunnel.endpoint()).get_json("/version").await.unwrap();
             assert_eq!(v["Version"], "fake");
 
-            tunnel.kill();
+            tunnel.close();
             drop(tunnel);
             assert!(!folder.exists(), "the socket folder is removed with the tunnel");
             let _ = std::fs::remove_dir_all(&dir);

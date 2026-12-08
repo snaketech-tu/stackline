@@ -116,3 +116,6 @@ export function searchTerms(q: string): string[] {
     .filter((t) => t && !/^[a-z]+:/i.test(t))
     .map((t) => t.toLowerCase())
 }
+
+/** Text made safe to place inside HTML, element content or a quoted attribute. */
+export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)

@@ -5,17 +5,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use tokio::task::JoinHandle;
 
 use crate::alerts::Alerts;
 use crate::collector::Collector;
-use crate::config::{AppConfig, ConnectionConfig, ConnectionKind, Paths, Settings};
-use crate::docker::ssh::SshTunnel;
-use crate::docker::{DockerClient, Endpoint};
+use crate::config::{AppConfig, ConnectionConfig, Paths, Settings};
+use crate::docker::DockerClient;
 use crate::events::EventPoller;
 use crate::model::Snapshot;
+use crate::provider::Session;
 use crate::snapshot::{self, Options};
 use crate::store::{HostCheck, Store};
 
@@ -50,7 +50,8 @@ pub struct Runtime {
     pub cfg: ConnectionConfig,
     snapshot: RwLock<Option<Arc<Snapshot>>>,
     state: RwLock<ConnState>,
-    client: tokio::sync::Mutex<Option<(DockerClient, Option<SshTunnel>)>>,
+    /// The opened provider and a client for its endpoint.
+    client: tokio::sync::Mutex<Option<(DockerClient, Box<dyn Session>)>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// CPU counters per container from the last refresh.
     cpu: Mutex<snapshot::CpuSamples>,
@@ -175,28 +176,28 @@ impl Runtime {
         res.map(|()| plan)
     }
 
-    /// Returns a working client, (re)opening the SSH tunnel when needed.
+    /// Returns a working client, opening the provider again when its session died.
     async fn client(&self) -> Result<DockerClient> {
         let mut guard = self.client.lock().await;
-        if let Some((client, tunnel)) = guard.as_mut()
-            && tunnel.as_mut().is_none_or(|t| t.is_alive())
+        if let Some((client, session)) = guard.as_mut()
+            && session.is_alive()
         {
             return Ok(client.clone());
         }
         *guard = None;
-        let (client, tunnel) = open(&self.cfg).await?;
+        let (client, session) = open(&self.cfg).await?;
         {
             let mut st = self.state.write().unwrap();
-            st.endpoint = Some(describe(&self.cfg, client.endpoint()));
-            st.warning = tunnel.as_ref().and_then(|t| t.warning()).map(str::to_string);
+            st.endpoint = Some(session.label());
+            st.warning = session.warning().map(str::to_string);
         }
-        *guard = Some((client.clone(), tunnel));
+        *guard = Some((client.clone(), session));
         Ok(client)
     }
 
     async fn drop_client(&self) -> Option<String> {
         let mut guard = self.client.lock().await;
-        let msg = guard.as_ref().and_then(|(_, t)| t.as_ref().and_then(|t| t.last_message()));
+        let msg = guard.as_ref().and_then(|(_, s)| s.last_message());
         *guard = None;
         msg
     }
@@ -226,7 +227,7 @@ impl Runtime {
                 let hint = self.drop_client().await;
                 let mut msg = format!("{e:#}");
                 if let Some(h) = hint.filter(|h| !msg.contains(h.as_str())) {
-                    msg = format!("{msg} (ssh: {h})");
+                    msg = format!("{msg} ({}: {h})", self.cfg.provider.kind().name());
                 }
                 let mut st = self.state.write().unwrap();
                 st.status = Status::Error;
@@ -236,29 +237,10 @@ impl Runtime {
     }
 }
 
-/// Opens a client for a connection without starting any background work.
-pub async fn open(cfg: &ConnectionConfig) -> Result<(DockerClient, Option<SshTunnel>)> {
-    match &cfg.kind {
-        ConnectionKind::Local { endpoint } => {
-            let ep = match endpoint.as_deref().filter(|s| !s.is_empty()) {
-                Some(s) => Endpoint::parse(s).ok_or_else(|| anyhow!("unsupported Docker endpoint {s}"))?,
-                None => Endpoint::local_default(),
-            };
-            Ok((DockerClient::new(ep), None))
-        }
-        ConnectionKind::Ssh(t) => {
-            let tunnel = SshTunnel::open(t).await?;
-            let client = DockerClient::new(tunnel.endpoint());
-            Ok((client, Some(tunnel)))
-        }
-    }
-}
-
-fn describe(cfg: &ConnectionConfig, ep: &Endpoint) -> String {
-    match &cfg.kind {
-        ConnectionKind::Ssh(t) => format!("ssh {}{}", t.target, t.port.map(|p| format!(":{p}")).unwrap_or_default()),
-        ConnectionKind::Local { .. } => ep.describe(),
-    }
+/// Opens a connection's provider and a client for it, without starting any background work.
+pub async fn open(cfg: &ConnectionConfig) -> Result<(DockerClient, Box<dyn Session>)> {
+    let session = cfg.provider.open().await?;
+    Ok((DockerClient::new(session.endpoint()), session))
 }
 
 /// A plain-language fix for errors that match.
@@ -472,9 +454,9 @@ impl Manager {
                 t.abort();
             }
             if let Ok(mut guard) = rt.client.try_lock()
-                && let Some((_, Some(tunnel))) = guard.as_mut()
+                && let Some((_, session)) = guard.as_mut()
             {
-                tunnel.kill();
+                session.close();
             }
         }
     }
@@ -667,14 +649,11 @@ pub struct TestStep {
 pub async fn test_connection(cfg: &ConnectionConfig) -> Vec<TestStep> {
     let mut steps = Vec::new();
     let t = Instant::now();
-    let label = match &cfg.kind {
-        ConnectionKind::Ssh(s) => format!("SSH to {} and reach {}", s.target, s.socket),
-        ConnectionKind::Local { .. } => "Open the local Docker socket".to_string(),
-    };
+    let label = cfg.provider.open_step();
     let opened = open(cfg).await;
-    let (client, tunnel) = match opened {
+    let (client, session) = match opened {
         Ok(v) => {
-            let detail = v.1.as_ref().and_then(|t| t.warning()).map(str::to_string);
+            let detail = v.1.warning().map(str::to_string);
             steps.push(TestStep { label, ok: true, detail, ms: t.elapsed().as_millis() as u64 });
             v
         }
@@ -697,9 +676,9 @@ pub async fn test_connection(cfg: &ConnectionConfig) -> Vec<TestStep> {
             ms: t.elapsed().as_millis() as u64,
         }),
         Err(e) => {
-            let hint = tunnel.as_ref().and_then(|t| t.last_message());
+            let hint = session.last_message();
             let msg = match hint {
-                Some(h) => format!("{e:#} (ssh: {h})"),
+                Some(h) => format!("{e:#} ({}: {h})", cfg.provider.kind().name()),
                 None => format!("{e:#}"),
             };
             steps.push(TestStep {
@@ -736,6 +715,7 @@ pub async fn test_connection(cfg: &ConnectionConfig) -> Vec<TestStep> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::{LocalConfig, ProviderConfig};
 
     #[test]
     fn errors_get_a_fix_in_any_system_language() {
@@ -762,7 +742,7 @@ mod tests {
         let local = |id: &str| ConnectionConfig {
             id: id.into(),
             name: id.into(),
-            kind: ConnectionKind::Local { endpoint: Some("tcp://127.0.0.1:9".into()) },
+            provider: ProviderConfig::Local(LocalConfig { endpoint: Some("tcp://127.0.0.1:9".into()) }),
         };
         cfg.connections = vec![local("a"), local("b")];
         cfg.settings.collect_at_start = false;

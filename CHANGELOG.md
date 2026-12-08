@@ -9,6 +9,7 @@ its GitHub release, and Stackline shows it in the update dialog.
 - **SSH connections on Windows no longer open a port.** Each request to the server's Docker runs `docker system dial-stdio` over your `ssh` and talks to it through ssh's input and output, so no other program on the computer can reach the server's Docker. A server without the Docker CLI still gets a local port, and the connection says so
 - **ssh ends with Stackline.** On Windows every `ssh` Stackline starts belongs to a job that the system ends with Stackline, also after a crash or a kill from the Task Manager
 - **Other pages cannot use your session.** Requests that change something must come from Stackline's own page. Before, a page served from another port of your computer could clear the stored logs. Saving a log export is now a request that only the page can send
+- **Connection settings cannot run commands.** Hosts, jump hosts, key files and socket paths are checked by the part of Stackline that starts `ssh`, so a hand-edited settings file gets the same checks as the form. Every hop of a jump list is checked, socket paths may only contain path characters, and the target always follows `--`. A local `tcp://` address of another machine now shows a warning that plain TCP is unencrypted
 - Every page and API answer carries a Content-Security-Policy and may not be shown in a frame
 - Updates signed before the running version was built are refused, so an older release cannot be offered as an update
 - Updated `serde_json`, `url`, `cookie` and the desktop updater (and with it `zip`) past known advisories
@@ -26,6 +27,7 @@ its GitHub release, and Stackline shows it in the update dialog.
 - On a phone the log timestamp no longer runs into the level
 
 ### Internal
+- Connections are made by providers (`local`, `ssh`) behind one typed interface in the server and one registry in the UI, so another way to reach Docker can be added in one place. Saved connections are unchanged
 - CI builds the desktop app on Windows and macOS, runs smoke tests of the built app on Windows, unit tests for the UI logic, and `cargo audit` and `npm audit`
 - Error hints such as "Is Docker running?" now also appear when Windows describes the error in another language
 - Settings refuse a log store larger than 1 TB

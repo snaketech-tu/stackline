@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, bytes, marks, patternParts, pct, searchTerms, tidy } from './format'
+import { ago, bytes, escapeHtml, marks, patternParts, pct, searchTerms, tidy } from './format'
 
 describe('numbers', () => {
   it('shows sizes in binary units with one decimal below 100', () => {
@@ -58,5 +58,13 @@ describe('log lines', () => {
       { text: ' ms for ', v: false },
       { text: '<ip>', v: true },
     ])
+  })
+})
+
+describe('escapeHtml', () => {
+  it('leaves nothing that could open a tag or leave an attribute', () => {
+    // Stack and service names come from Docker labels, which whoever deploys can set.
+    expect(escapeHtml(`<img src=x onerror="alert('x')">&`)).toBe('&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt;&amp;')
+    expect(escapeHtml('shop_api')).toBe('shop_api')
   })
 })
