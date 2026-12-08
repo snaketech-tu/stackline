@@ -3,7 +3,7 @@
 Release notes for each version. The section of a version becomes the text of
 its GitHub release, and Stackline shows it in the update dialog.
 
-## Unreleased
+## 0.9.1
 
 ### Fixed
 - The update manifest of a release always lists every platform. 0.9.0's first manifest lacked Windows and Linux, so the desktop app on those systems could not update until it was replaced
