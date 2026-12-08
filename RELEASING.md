@@ -74,7 +74,7 @@ changelog has no section for the version, or if the signing key is missing.
 | --- | --- |
 | `stackline-<target>[.exe]` and `.sig` | `stackline serve`; it replaces itself with the file for its platform |
 | `.msi`, `.exe` (NSIS), `.dmg`, `.app.tar.gz`, `.deb`, `.rpm`, `.AppImage` and their `.sig` | the desktop app and first-time installs |
-| `latest.json` | the desktop app's updater |
+| `latest.json` | the desktop app's updater; written once by the publish job from the installers' `.sig` files (`.github/scripts/updater-manifest.mjs`), so rerunning one installer job cannot drop the other platforms |
 
 The installers are not code-signed for Windows or notarized for macOS yet, so
 the first start shows a warning there. Updates are still verified with the key

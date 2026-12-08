@@ -27,6 +27,8 @@ jobs:
         working-directory: ui
       - run: npm test
         working-directory: ui
+      - name: Release scripts
+        run: node --test .github/scripts/*.test.mjs
       - run: npm run build
         working-directory: ui
       - uses: actions/upload-artifact@v7

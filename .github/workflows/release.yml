@@ -175,7 +175,9 @@ jobs:
           cp "$name.sig" "$old.sig"
           gh release upload "$TAG" "$name" "$name.sig" "$old" "$old.sig" --clobber
 
-  # Desktop installers, plus latest.json for the desktop app's updater.
+  # Desktop installers and their signatures. latest.json is written once, by
+  # publish: when each of these jobs merged its platforms into it, a job that
+  # ran again could leave out the others' (0.9.0 lost Windows and Linux).
   desktop:
     needs: [version, prepare]
     strategy:
@@ -213,14 +215,27 @@ jobs:
         with:
           projectPath: desktop
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          includeUpdaterJson: true
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
 
   publish:
     needs: [version, binaries, desktop]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
+      # The workflow's own commit, not the tag: the script must exist when an older release is built again.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # From the signatures of every installer, so no platform can be left out;
+      # the script fails if one is missing.
+      - name: Updater manifest
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'Stackline*.sig' --dir sigs
+          node .github/scripts/updater-manifest.mjs sigs "$TAG" "$GITHUB_REPOSITORY" > latest.json
+          jq -r '.platforms | keys[]' latest.json
+          gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
       - run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
