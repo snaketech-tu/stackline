@@ -101,3 +101,22 @@ test('the services list and the inspector beside it never scroll sideways', asyn
   expect(await wide('.rlist .tw')).toBeLessThanOrEqual(1)
   expect(await wide('.drawer .db')).toBeLessThanOrEqual(1)
 })
+test('the window never scrolls past the app, on any page', async ({ page }) => {
+  // A short window, so the tables of every page reach below the fold.
+  await page.setViewportSize({ width: 1400, height: 520 })
+  const pageScrolls = () =>
+    page.evaluate(() => {
+      const doc = document.scrollingElement!
+      window.scrollTo(0, 99999)
+      return { height: doc.scrollHeight - innerHeight, scrolled: scrollY }
+    })
+  for (const view of ['overview', 'stacks', 'services', 'tasks', 'nodes', 'logs', 'connections', 'prefs']) {
+    await open(page, view)
+    await expect.poll(pageScrolls, { message: view }).toEqual({ height: 0, scrolled: 0 })
+  }
+  // The inspector scrolls on its own too.
+  await open(page, 'services')
+  await serviceRow(page, 'demo/shop').click()
+  await expect(inspector(page, 'demo_shop')).toBeVisible()
+  await expect.poll(pageScrolls).toEqual({ height: 0, scrolled: 0 })
+})
